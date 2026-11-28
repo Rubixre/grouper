@@ -1,4 +1,4 @@
-import { PRISJAKT_SCAN } from "../lib/settings.js";
+import { PRISJAKT_PAGE } from "../lib/settings.js";
 
 const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
 const ENDPOINT = "https://www.prisjakt.no/_internal/bff";
@@ -7,7 +7,7 @@ const QUERY = `query searchPage($query: String!, $offset: Int, $limit: Int) {
   newSearch(query: $query) {
     errorOccured
     results {
-      products(offset: $offset, limit: $limit) {
+      products(offset: $offset, limit: $limit, sort: popularity, order: desc) {
         nodes {
           ... on Product {
             __typename
@@ -16,6 +16,7 @@ const QUERY = `query searchPage($query: String!, $offset: Int, $limit: Int) {
             pathName
             category { path { name } }
             priceSummary { regular }
+            media { first(width: _280) }
           }
           ... on Offer {
             __typename
@@ -39,6 +40,7 @@ export function normalizePrisjaktNode(node) {
       name: String(node.name).trim(),
       url: node.pathName.startsWith("http") ? node.pathName : `https://www.prisjakt.no${node.pathName}`,
       price: price == null ? null : Number(price),
+      image: typeof node.media?.first === "string" ? node.media.first : "",
       category: (node.category?.path ?? []).map((part) => part.name).filter(Boolean).join(" / "),
       description: "",
     };
@@ -50,6 +52,7 @@ export function normalizePrisjaktNode(node) {
       name: String(node.name).trim(),
       url: String(node.externalUri),
       price: price == null ? null : Number(price),
+      image: "",
       category: "",
       description: "",
     };
@@ -57,7 +60,9 @@ export function normalizePrisjaktNode(node) {
   return null;
 }
 
-export async function searchPrisjakt(query, fetchImpl = fetch, limit = PRISJAKT_SCAN) {
+export async function searchPrisjakt(query, fetchImpl = fetch, options = {}) {
+  const limit = typeof options === "number" ? options : (options.limit ?? PRISJAKT_PAGE);
+  const offset = typeof options === "number" ? 0 : (options.offset ?? 0);
   const response = await fetchImpl(ENDPOINT, {
     method: "POST",
     headers: {
@@ -65,7 +70,7 @@ export async function searchPrisjakt(query, fetchImpl = fetch, limit = PRISJAKT_
       "content-type": "application/json",
       "user-agent": USER_AGENT,
     },
-    body: JSON.stringify({ query: QUERY, variables: { query, offset: 0, limit } }),
+    body: JSON.stringify({ query: QUERY, variables: { query, offset, limit } }),
     signal: AbortSignal.timeout(15000),
   });
   if (!response.ok) throw new Error(`Prisjakt svarte ${response.status}`);

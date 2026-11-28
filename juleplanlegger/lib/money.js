@@ -24,6 +24,30 @@ export function myShare(price, person) {
   return roundKr(amount / count + normalizeExtra(person?.extraKr));
 }
 
+// Budsjettet er omtrentlig verdi på varen. 300 gir 180–350: litt over er greit,
+// og varer rundt 50 kr er for langt unna. Din del ved spleis kan likevel være lavere.
+function wholeKr(value) {
+  return Math.round(Number(value));
+}
+
+export function priceBand(budget) {
+  const value = Number(budget);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return { low: wholeKr(value * 0.6), high: wholeKr((value * 7) / 6) };
+}
+
+export function inPriceBand(price, budget) {
+  const band = priceBand(budget);
+  if (!band || price == null || !Number.isFinite(Number(price))) return false;
+  return Number(price) >= band.low && Number(price) <= band.high;
+}
+
+export function aboveBand(price, budget) {
+  const band = priceBand(budget);
+  if (!band || price == null || !Number.isFinite(Number(price))) return false;
+  return Number(price) > band.high;
+}
+
 export function formatKr(value) {
   if (value == null || !Number.isFinite(Number(value))) return "Uten pris";
   const amount = Number(value);

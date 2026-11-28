@@ -1,6 +1,7 @@
 export const PRISJAKT_SHOW = 15;
 export const FINN_SHOW = 5;
-export const PRISJAKT_SCAN = 60;
+export const PRISJAKT_PAGE = 60;
+export const PRISJAKT_PAGES = 6;
 
 export const defaultSettings = {
   youngMaxAge: 6,

@@ -1,6 +1,7 @@
 import { calendarYear, withAgeQuery } from "../lib/age.js";
-import { mergeSources } from "../lib/filter.js";
+import { mergeSources, pricedHitCount } from "../lib/filter.js";
 import { searchBlockers } from "../lib/liste.js";
+import { PRISJAKT_PAGE, PRISJAKT_PAGES, PRISJAKT_SHOW } from "../lib/settings.js";
 import { searchFinn } from "./finn.js";
 import { searchPrisjakt } from "./prisjakt.js";
 
@@ -10,6 +11,23 @@ async function sourceHits(search, query) {
   } catch (error) {
     return { hits: [], error: error instanceof Error ? error.message : "Søket feilet" };
   }
+}
+
+async function collectPrisjakt(search, query, person, rules, savedPrices) {
+  let hits = [];
+  for (let page = 0; page < PRISJAKT_PAGES; page += 1) {
+    let batch;
+    try {
+      batch = await search(query, undefined, { offset: page * PRISJAKT_PAGE, limit: PRISJAKT_PAGE });
+    } catch (error) {
+      if (page === 0) return { hits: [], error: error instanceof Error ? error.message : "Søket feilet" };
+      break;
+    }
+    hits = hits.concat(batch);
+    const enough = pricedHitCount(hits, person, rules, savedPrices) >= PRISJAKT_SHOW;
+    if (enough || batch.length < PRISJAKT_PAGE) break;
+  }
+  return { hits, error: null };
 }
 
 export async function runSearch(person, settings, savedPrices, kind, manualQuery, deps = {}) {
@@ -36,7 +54,7 @@ export async function runSearch(person, settings, savedPrices, kind, manualQuery
       continue;
     }
     const [fromPrisjakt, fromFinn] = await Promise.all([
-      sourceHits(prisjakt, built.query),
+      collectPrisjakt(prisjakt, built.query, person, rules, savedPrices),
       sourceHits(finn, built.query),
     ]);
     const errors = [fromPrisjakt.error, fromFinn.error].filter(Boolean);

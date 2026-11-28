@@ -1,5 +1,5 @@
-import { ageInYear, isChildListing } from "./age.js";
-import { myShare } from "./money.js";
+import { ageInYear, ageRule, fitsAgeSpan, isChildListing } from "./age.js";
+import { inPriceBand, myShare } from "./money.js";
 import { FINN_SHOW, PRISJAKT_SHOW } from "./settings.js";
 
 export function resolvePrice(hit, savedPrices) {
@@ -12,25 +12,33 @@ export function resolvePrice(hit, savedPrices) {
   return { price: null, fromSaved: false };
 }
 
+function allowed(hit, person, settings) {
+  const age = ageInYear(person.birthYear, settings.year);
+  const rule = ageRule(age, settings);
+  if (rule.adult) return !isChildListing(hit, settings);
+  return fitsAgeSpan(hit, rule);
+}
+
 export function selectHits(hits, person, settings, savedPrices, limit) {
-  const year = settings.year;
-  const age = ageInYear(person.birthYear, year);
-  const adult = age >= settings.adultAge;
-  const kept = [];
+  const priced = [];
+  const unpriced = [];
   for (const hit of hits) {
-    const priced = resolvePrice(hit, savedPrices);
-    const next = { ...hit, price: priced.price, fromSaved: priced.fromSaved };
-    if (adult && isChildListing(next, settings)) continue;
+    const resolved = resolvePrice(hit, savedPrices);
+    const next = { ...hit, price: resolved.price, fromSaved: resolved.fromSaved };
+    if (!allowed(next, person, settings)) continue;
     if (next.price == null) {
-      kept.push({ ...next, myShare: null });
-    } else {
-      const share = myShare(next.price, person);
-      if (share == null || share > Number(person.budget)) continue;
-      kept.push({ ...next, myShare: share });
+      unpriced.push({ ...next, myShare: null });
+      continue;
     }
-    if (kept.length >= limit) break;
+    if (!inPriceBand(next.price, person.budget)) continue;
+    priced.push({ ...next, myShare: myShare(next.price, person) });
   }
-  return kept;
+  return [...priced, ...unpriced].slice(0, limit);
+}
+
+export function pricedHitCount(hits, person, settings, savedPrices) {
+  return selectHits(hits, person, settings, savedPrices, Number.POSITIVE_INFINITY)
+    .filter((hit) => hit.price != null).length;
 }
 
 export function mergeSources(prisjaktHits, finnHits, person, settings, savedPrices) {

@@ -23,10 +23,7 @@ export function ageRule(age, settings) {
 export function withAgeQuery(text, birthYear, settings, year) {
   const age = ageInYear(birthYear, year);
   const rule = ageRule(age, settings);
-  const base = String(text ?? "").trim();
-  if (!base) return { age, rule, query: "" };
-  if (rule.adult) return { age, rule, query: base };
-  return { age, rule, query: `${base} ${rule.low}-${rule.high} år` };
+  return { age, rule, query: String(text ?? "").trim() };
 }
 
 export function ageSummary(birthYear, settings, year) {
@@ -36,7 +33,30 @@ export function ageSummary(birthYear, settings, year) {
   if (rule.adult) {
     return `Fyller ${age} år i ${year}. Søket bruker ikke årsspenn, og skjuler barneleker.`;
   }
-  return `Fyller ${age} år i ${year}. Søket bruker ${rule.low}–${rule.high} år.`;
+  return `Fyller ${age} år i ${year}. Varer som selv oppgir en alder utenfor ${rule.low}–${rule.high} år, skjules.`;
+}
+
+export function statedAgeRanges(text) {
+  const source = String(text ?? "");
+  const ranges = [];
+  for (const match of source.matchAll(/(\d{1,2})\s*(?:-|–|—|til)\s*(\d{1,2})\s*år/giu)) {
+    const low = Number(match[1]);
+    const high = Number(match[2]);
+    if (high >= low) ranges.push([low, high]);
+  }
+  for (const match of source.matchAll(/fra\s*(\d{1,2})\s*år/giu)) ranges.push([Number(match[1]), 120]);
+  for (const match of source.matchAll(/(?:^|[^\p{L}\p{N}])(\d{1,2})\s*\+(?:\s*år)?/giu)) {
+    ranges.push([Number(match[1]), 120]);
+  }
+  return ranges;
+}
+
+export function fitsAgeSpan(hit, rule) {
+  if (!rule || rule.adult || rule.low == null) return true;
+  const prose = [hit?.name, hit?.description, hit?.category].filter(Boolean).join("\n");
+  const ranges = statedAgeRanges(prose);
+  if (!ranges.length) return true;
+  return ranges.some(([low, high]) => high >= rule.low && low <= rule.high);
 }
 
 function words(text) {

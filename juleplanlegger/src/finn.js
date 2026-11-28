@@ -1,5 +1,13 @@
 const USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36";
 
+function imageUrl(image) {
+  if (!image) return "";
+  if (typeof image === "string") return /^https?:\/\//i.test(image) ? image : "";
+  if (Array.isArray(image)) return imageUrl(image[0]);
+  if (typeof image === "object") return imageUrl(image.url || image.contentUrl || "");
+  return "";
+}
+
 export function parseFinnHtml(html) {
   const match = String(html ?? "").match(/<script type="application\/ld\+json" id="seoStructuredData">([\s\S]*?)<\/script>/);
   if (!match) return [];
@@ -23,6 +31,7 @@ export function parseFinnHtml(html) {
       name: String(item.name).trim(),
       url: String(item.url),
       price: price != null && Number.isFinite(price) ? price : null,
+      image: imageUrl(item.image),
       category: "",
       description: String(item.description ?? ""),
     });

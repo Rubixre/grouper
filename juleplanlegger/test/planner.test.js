@@ -3,13 +3,14 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { ageRule, describesChild, isChildListing, matchesCategoryTerm, withAgeQuery } from "../lib/age.js";
+import { ageRule, describesChild, fitsAgeSpan, isChildListing, matchesCategoryTerm, withAgeQuery } from "../lib/age.js";
 import { mergeSources, selectHits } from "../lib/filter.js";
 import { sanitizeListe, searchBlockers } from "../lib/liste.js";
-import { myShare, totals } from "../lib/money.js";
+import { myShare, priceBand, totals } from "../lib/money.js";
 import { defaultSettings } from "../lib/settings.js";
 import { parseFinnHtml } from "../src/finn.js";
 import { normalizePrisjaktNode } from "../src/prisjakt.js";
+import { runSearch } from "../src/search.js";
 import { start } from "../server.js";
 
 const settings = { ...defaultSettings, year: 2026, childCategories: [...defaultSettings.childCategories] };
@@ -36,8 +37,17 @@ test("alder bruker fødselsår og standardintervaller", () => {
   assert.deepEqual(ageRule(8, settings), { adult: false, span: 2, low: 6, high: 10 });
   assert.deepEqual(ageRule(17, settings), { adult: false, span: 2, low: 15, high: 19 });
   assert.equal(ageRule(18, settings).adult, true);
-  assert.equal(withAgeQuery("strikking", 2018, settings, 2026).query, "strikking 6-10 år");
+  assert.equal(withAgeQuery("strikking", 2018, settings, 2026).query, "strikking");
   assert.equal(withAgeQuery("kaffe", 1986, settings, 2026).query, "kaffe");
+  const childRule = ageRule(8, settings);
+  assert.equal(fitsAgeSpan({ name: "Duplo", description: "0-2 år", category: "" }, childRule), false);
+  assert.equal(fitsAgeSpan({ name: "Brettspill", description: "6-10 år", category: "" }, childRule), true);
+  assert.equal(fitsAgeSpan({ name: "Garn", description: "", category: "Hobby" }, childRule), true);
+});
+
+test("budsjett 300 gir verdibånd 180–350", () => {
+  assert.deepEqual(priceBand(300), { low: 180, high: 350 });
+  assert.deepEqual(priceBand(250), { low: 150, high: 292 });
 });
 
 test("barneleker gjenkjennes uten å treffe Babyliss", () => {
@@ -52,28 +62,36 @@ test("barneleker gjenkjennes uten å treffe Babyliss", () => {
   assert.equal(isChildListing({ name: "Ullsokker", category: "", description: "" }, settings), false);
 });
 
-test("treff filtreres på budsjett, voksenregel og kilderekkefølge", () => {
+test("treff filtreres på verdibånd, voksenregel og kilderekkefølge", () => {
   const adult = { name: "Ada", budget: 500, birthYear: 1980, shareCount: 1, extraKr: 50 };
   const hits = [
     { source: "prisjakt", name: "Dyr", url: "https://www.prisjakt.no/a", price: 800, category: "Kaffe", description: "" },
-    { source: "prisjakt", name: "LEGO", url: "https://www.prisjakt.no/b", price: 100, category: "Leker", description: "" },
+    { source: "prisjakt", name: "LEGO", url: "https://www.prisjakt.no/b", price: 400, category: "Leker", description: "" },
     { source: "prisjakt", name: "Uten pris", url: "https://www.prisjakt.no/c", price: null, category: "Kaffe", description: "" },
-    { source: "prisjakt", name: "Kaffe", url: "https://www.prisjakt.no/d", price: 120, category: "Kaffe", description: "" },
+    { source: "prisjakt", name: "Kaffe", url: "https://www.prisjakt.no/d", price: 450, category: "Kaffe", description: "" },
+    { source: "prisjakt", name: "Billig", url: "https://www.prisjakt.no/e", price: 50, category: "Kaffe", description: "" },
   ];
   const kept = selectHits(hits, adult, settings, {
-    "https://www.prisjakt.no/c": { price: 90, name: "Uten pris" },
+    "https://www.prisjakt.no/c": { price: 400, name: "Uten pris" },
   }, 15);
   assert.deepEqual(kept.map((hit) => hit.name), ["Uten pris", "Kaffe"]);
   assert.equal(kept[0].fromSaved, true);
-  assert.equal(kept[0].price, 90);
+  assert.equal(kept[0].price, 400);
 
-  const child = { name: "Bo", budget: 500, birthYear: 2018, shareCount: 1, extraKr: 0 };
-  const toys = selectHits(hits, child, settings, {}, 15);
-  assert.equal(toys.some((hit) => hit.name === "LEGO"), true);
+  const child = { name: "Bo", budget: 300, birthYear: 2018, shareCount: 3, extraKr: 0 };
+  const childHits = [
+    { source: "prisjakt", name: "Duplo", url: "https://www.prisjakt.no/duplo", price: 250, category: "Leker", description: "0-2 år" },
+    { source: "prisjakt", name: "Brettspill", url: "https://www.prisjakt.no/spill", price: 250, category: "", description: "6-10 år" },
+    { source: "prisjakt", name: "Sokker", url: "https://www.prisjakt.no/sokker", price: 50, category: "", description: "" },
+    { source: "prisjakt", name: "LEGO", url: "https://www.prisjakt.no/lego", price: 300, category: "Leker", description: "" },
+  ];
+  const toys = selectHits(childHits, child, settings, {}, 15);
+  assert.deepEqual(toys.map((hit) => hit.name), ["Brettspill", "LEGO"]);
+  assert.equal(toys[1].myShare, 100);
 
   const merged = mergeSources(
-    [{ source: "prisjakt", name: "Først", url: "https://www.prisjakt.no/1", price: 10, category: "", description: "" }],
-    [{ source: "finn", name: "Så Finn", url: "https://www.finn.no/1", price: 10, category: "", description: "" }],
+    [{ source: "prisjakt", name: "Først", url: "https://www.prisjakt.no/1", price: 400, category: "", description: "" }],
+    [{ source: "finn", name: "Så Finn", url: "https://www.finn.no/1", price: 400, category: "", description: "" }],
     adult,
     settings,
     {},
@@ -85,14 +103,17 @@ test("Finn-parseren beholder brukte annonser i kildens rekkefølge", () => {
   const html = `<script type="application/ld+json" id="seoStructuredData">${JSON.stringify({
     mainEntity: {
       itemListElement: [
-        { item: { name: "Ullsokker", url: "https://www.finn.no/1", itemCondition: "https://schema.org/UsedCondition", offers: { price: "200" }, description: "Varme sokker" } },
+        { item: { name: "Ullsokker", url: "https://www.finn.no/1", image: "https://images.finn.no/sokker.jpg", itemCondition: "https://schema.org/UsedCondition", offers: { price: "200" }, description: "Varme sokker" } },
         { item: { name: "Ny jakke", url: "https://www.finn.no/2", itemCondition: "https://schema.org/NewCondition", offers: { price: "50" } } },
         { item: { name: "Sykkel uten pris", url: "https://www.finn.no/3", itemCondition: "https://schema.org/UsedCondition" } },
       ],
     },
   })}</script>`;
   const hits = parseFinnHtml(html);
-  assert.deepEqual(hits.map((hit) => [hit.name, hit.price]), [["Ullsokker", 200], ["Sykkel uten pris", null]]);
+  assert.deepEqual(hits.map((hit) => [hit.name, hit.price, hit.image]), [
+    ["Ullsokker", 200, "https://images.finn.no/sokker.jpg"],
+    ["Sykkel uten pris", null, ""],
+  ]);
 });
 
 test("Prisjakt-treff får kategori og lenke", () => {
@@ -102,10 +123,76 @@ test("Prisjakt-treff får kategori og lenke", () => {
     pathName: "/product.php?p=1",
     category: { path: [{ name: "Matvarer" }, { name: "Kaffe" }] },
     priceSummary: { regular: 100 },
+    media: { first: "https://cdn.pji.nu/product/standard/800/1.jpg" },
   });
   assert.equal(hit.url, "https://www.prisjakt.no/product.php?p=1");
   assert.equal(hit.category, "Matvarer / Kaffe");
   assert.equal(hit.price, 100);
+  assert.equal(hit.image, "https://cdn.pji.nu/product/standard/800/1.jpg");
+});
+
+test("prisjakt bladde videre til verdibåndet har treff, og barnesøket er uten alder i teksten", async () => {
+  const seen = [];
+  const adult = await runSearch(
+    { name: "Ada", budget: 300, birthYear: 1980, interests: ["kaffe"], shareCount: 1, extraKr: 0 },
+    settings,
+    {},
+    "interests",
+    "",
+    {
+      searchPrisjakt: async (_query, _fetchImpl, options) => {
+        seen.push(options.offset);
+        if (options.offset === 0) {
+          return Array.from({ length: 60 }, (_, index) => ({
+            source: "prisjakt",
+            name: `Billig ${index}`,
+            url: `https://www.prisjakt.no/c/${index}`,
+            price: 40,
+            category: "Kaffe",
+            description: "",
+          }));
+        }
+        return [{
+          source: "prisjakt",
+          name: "Rett",
+          url: "https://www.prisjakt.no/rett",
+          price: 300,
+          image: "https://cdn.example/a.jpg",
+          category: "Kaffe",
+          description: "",
+        }];
+      },
+      searchFinn: async () => [{
+        source: "finn",
+        name: "Billig finn",
+        url: "https://www.finn.no/x",
+        price: 50,
+        category: "",
+        description: "",
+      }],
+    },
+  );
+  assert.deepEqual(seen, [0, 60]);
+  assert.equal(adult.groups[0].query, "kaffe");
+  assert.deepEqual(adult.groups[0].results.map((hit) => hit.name), ["Rett"]);
+  assert.equal(adult.groups[0].results[0].image, "https://cdn.example/a.jpg");
+
+  const child = await runSearch(
+    { name: "Bo", budget: 300, birthYear: 2018, interests: ["strikking"], shareCount: 1, extraKr: 0 },
+    settings,
+    {},
+    "interests",
+    "",
+    {
+      searchPrisjakt: async () => [
+        { source: "prisjakt", name: "Baby", url: "https://www.prisjakt.no/baby", price: 300, category: "", description: "0-2 år" },
+        { source: "prisjakt", name: "Garn", url: "https://www.prisjakt.no/garn", price: 280, category: "Hobby", description: "" },
+      ],
+      searchFinn: async () => [],
+    },
+  );
+  assert.equal(child.groups[0].query, "strikking");
+  assert.deepEqual(child.groups[0].results.map((hit) => hit.name), ["Garn"]);
 });
 
 test("søk krever navn, budsjett og fødselsår, ikke stikkord", () => {
