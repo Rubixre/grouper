@@ -1,0 +1,458 @@
+import { ageSummary, calendarYear } from "/lib/age.js";
+import { searchBlockers } from "/lib/liste.js";
+import { formatKr, myShare, totals } from "/lib/money.js";
+import { statusLabel, statuses } from "/lib/settings.js";
+
+const app = document.querySelector("#app");
+let liste = null;
+let draft = null;
+
+function el(tag, props = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key === "className") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key.startsWith("on") && typeof value === "function") node.addEventListener(key.slice(2).toLowerCase(), value);
+    else if (value != null) node.setAttribute(key, value);
+  }
+  for (const child of children) node.append(child);
+  return node;
+}
+
+function route() {
+  const hash = location.hash || "#/";
+  if (hash === "#/innstillinger") return { name: "settings" };
+  if (hash === "#/ny") return { name: "edit", id: null };
+  const match = hash.match(/^#\/person\/([^/]+)$/);
+  if (match) return { name: "edit", id: decodeURIComponent(match[1]) };
+  return { name: "home" };
+}
+
+async function loadListe() {
+  const response = await fetch("/api/liste");
+  if (!response.ok) throw new Error("Listen kunne ikke leses.");
+  liste = await response.json();
+}
+
+async function saveListe() {
+  const response = await fetch("/api/liste", {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(liste),
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || "Kunne ikke lagre.");
+  liste = body;
+}
+
+function personById(id) {
+  return liste.people.find((person) => person.id === id) ?? null;
+}
+
+function field(label, input) {
+  return el("label", {}, [el("span", { text: label }), input]);
+}
+
+function renderHome() {
+  const sum = totals(liste.people);
+  const year = calendarYear();
+  app.append(
+    el("h1", { text: "Hvem som får gave" }),
+    el("p", { className: "lede", text: "Budsjettet er det du planlegger å betale. Valgte gaver er din del av gavene du har valgt." }),
+    el("section", { className: "totals" }, [
+      el("div", { className: "total" }, [el("span", { text: "Budsjett" }), el("strong", { text: formatKr(sum.budget) })]),
+      el("div", { className: "total" }, [el("span", { text: "Valgte gaver" }), el("strong", { text: formatKr(sum.chosen) })]),
+    ]),
+    el("div", { className: "toolbar" }, [
+      el("p", { className: "muted", text: liste.people.length === 1 ? "1 person" : `${liste.people.length} personer` }),
+      el("a", { href: "#/ny", className: "chip", text: "Ny person" }),
+    ]),
+  );
+  if (liste.people.length === 0) {
+    app.append(el("div", { className: "card empty" }, [
+      el("h2", { text: "Listen er tom" }),
+      el("p", { text: "Legg inn den første personen. Fødselsår, budsjett og stikkord kan komme etter navnet." }),
+    ]));
+    return;
+  }
+  const list = el("div", { className: "people" });
+  for (const person of liste.people) {
+    const share = myShare(person.chosen?.price, person);
+    const over = share != null && person.budget != null && share > person.budget;
+    const age = person.birthYear == null ? "Alder ukjent" : `Fyller ${year - person.birthYear} år i ${year}`;
+    list.append(el("a", { className: "card person", href: `#/person/${person.id}` }, [
+      el("span", {}, [el("b", { text: person.name }), el("small", { text: age })]),
+      el("span", { text: person.budget == null ? "—" : formatKr(person.budget) }),
+      el("span", {}, [el("span", { className: person.status === "ikke-kjopt" ? "pill" : "pill done", text: statusLabel(person.status) })]),
+      el("span", { text: share == null ? "—" : formatKr(share) }),
+      el("span", {}, [
+        el("b", { text: person.chosen?.name ?? "Ingen valgt" }),
+        over ? el("small", { className: "error", text: "Over budsjettet" }) : el("small", { text: person.chosen ? "Din del" : " " }),
+      ]),
+    ]));
+  }
+  app.append(list);
+}
+
+function numberValue(input) {
+  if (input.value.trim() === "") return null;
+  const value = Number(input.value);
+  return Number.isFinite(value) ? value : null;
+}
+
+function renderEdit(id) {
+  const existing = id ? personById(id) : null;
+  if (id && !existing) {
+    app.append(el("h1", { text: "Fant ikke personen" }), el("a", { href: "#/", text: "Tilbake til oversikten" }));
+    return;
+  }
+  if (!draft || draft.id !== id) {
+    draft = existing
+      ? structuredClone(existing)
+      : {
+          id: crypto.randomUUID(),
+          name: "",
+          budget: null,
+          birthYear: null,
+          interests: [],
+          status: "ikke-kjopt",
+          shareCount: 1,
+          extraKr: 0,
+          chosen: null,
+        };
+  }
+  const year = calendarYear();
+  const name = el("input", { value: draft.name, autocomplete: "name", required: "true" });
+  const budget = el("input", { type: "number", min: "0", step: "1", value: draft.budget ?? "" });
+  const birthYear = el("input", { type: "number", min: "1900", max: "2100", step: "1", value: draft.birthYear ?? "" });
+  const shareCount = el("input", { type: "number", min: "1", step: "1", value: String(draft.shareCount) });
+  const extra = el("input", { type: "number", min: "0", step: "1", value: String(draft.extraKr) });
+  const status = el("select", {}, statuses.map((item) => el("option", { value: item.id, text: item.label, ...(item.id === draft.status ? { selected: "selected" } : {}) })));
+  const interestInput = el("input", { placeholder: "For eksempel strikking" });
+  const message = el("p", { className: "hint", id: "form-message" });
+  const ageLine = el("p", { className: "hint", text: draft.birthYear ? ageSummary(draft.birthYear, liste.settings, year) : "Fødselsår mangler." });
+  const chips = el("div", { className: "chips" });
+  const results = el("div", { id: "results" });
+  const manual = el("input", { placeholder: "Skriv et søk" });
+
+  function syncAge() {
+    ageLine.textContent = draft.birthYear ? ageSummary(draft.birthYear, liste.settings, year) : "Fødselsår mangler.";
+  }
+  function drawChips() {
+    chips.replaceChildren(...draft.interests.map((interest) => el("button", {
+      type: "button",
+      className: "chip",
+      text: `${interest} ×`,
+      onClick: () => {
+        draft.interests = draft.interests.filter((item) => item !== interest);
+        drawChips();
+        results.replaceChildren();
+      },
+    })));
+  }
+  function addInterest() {
+    const label = interestInput.value.trim();
+    if (!label) return;
+    if (!draft.interests.some((item) => item.toLowerCase() === label.toLowerCase())) draft.interests.push(label.slice(0, 40));
+    interestInput.value = "";
+    drawChips();
+    results.replaceChildren();
+  }
+  function readForm() {
+    draft.name = name.value.trim();
+    draft.budget = numberValue(budget);
+    draft.birthYear = numberValue(birthYear) == null ? null : Math.trunc(numberValue(birthYear));
+    draft.shareCount = Math.max(1, Math.trunc(numberValue(shareCount) ?? 1));
+    draft.extraKr = Math.max(0, numberValue(extra) ?? 0);
+    draft.status = status.value;
+    syncAge();
+  }
+  for (const input of [budget, birthYear, shareCount, extra]) {
+    input.addEventListener("input", () => {
+      readForm();
+      results.replaceChildren();
+    });
+  }
+  name.addEventListener("input", readForm);
+  status.addEventListener("change", readForm);
+  drawChips();
+
+  const chosen = el("div", { id: "chosen" });
+  function drawChosen() {
+    chosen.replaceChildren();
+    if (!draft.chosen) {
+      chosen.append(el("p", { className: "muted", text: "Ingen gave er valgt." }));
+      return;
+    }
+    const share = myShare(draft.chosen.price, draft);
+    const over = draft.budget != null && share > draft.budget;
+    chosen.append(
+      el("h3", { text: draft.chosen.name }),
+      el("p", {}, [
+        document.createTextNode(`${formatKr(draft.chosen.price)} i butikken. Din del ${formatKr(share)}. `),
+        el("a", { href: draft.chosen.url, target: "_blank", rel: "noopener noreferrer", text: "Åpne annonsen" }),
+      ]),
+    );
+    if (over) chosen.append(el("p", { className: "error", text: "Din del er over budsjettet. Gaven blir stående til du bytter eller fjerner den." }));
+    chosen.append(el("button", { type: "button", className: "secondary", text: "Fjern valgt gave", onClick: async () => {
+      draft.chosen = null;
+      drawChosen();
+      await persist();
+    } }));
+  }
+  drawChosen();
+
+  async function persist() {
+    readForm();
+    if (!draft.name) {
+      message.textContent = "Skriv inn et navn før du lagrer.";
+      message.className = "error";
+      return false;
+    }
+    const index = liste.people.findIndex((person) => person.id === draft.id);
+    if (index === -1) liste.people.push(structuredClone(draft));
+    else liste.people[index] = structuredClone(draft);
+    try {
+      await saveListe();
+      draft = structuredClone(personById(draft.id));
+      message.textContent = "Lagret.";
+      message.className = "hint";
+      const heading = document.querySelector("#page-title");
+      if (heading) heading.textContent = draft.name;
+      if (location.hash !== `#/person/${draft.id}`) location.hash = `#/person/${draft.id}`;
+      ensureDelete();
+      return true;
+    } catch (error) {
+      message.textContent = error.message;
+      message.className = "error";
+      return false;
+    }
+  }
+
+  async function search(kind) {
+    results.replaceChildren(el("p", { className: "hint", text: "Henter tilbud…" }));
+    const saved = await persist();
+    if (!saved) {
+      results.replaceChildren();
+      return;
+    }
+    const missing = searchBlockers(draft);
+    if (missing.length) {
+      results.replaceChildren(el("p", { className: "error", text: `Fyll inn ${missing.join(", ")} før du søker.` }));
+      return;
+    }
+    const response = await fetch("/api/sok", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ person: draft, kind, query: manual.value }),
+    });
+    const body = await response.json();
+    results.replaceChildren();
+    if (!response.ok || body.error) {
+      results.append(el("p", { className: "error", text: body.error || "Søket feilet." }));
+      return;
+    }
+    if (body.groups.length === 0) {
+      results.append(el("p", { text: "Ingen søk å kjøre." }));
+      return;
+    }
+    for (const group of body.groups) {
+      drawGroup(group, results, async () => {
+        drawChosen();
+        document.querySelector("#chosen")?.scrollIntoView({ behavior: "smooth", block: "center" });
+        await persist();
+      });
+    }
+  }
+
+  app.append(
+    el("p", {}, [el("a", { href: "#/", text: "Tilbake til oversikten" })]),
+    el("h1", { id: "page-title", text: existing ? draft.name || "Person" : "Ny person" }),
+    el("form", { className: "panel grid", onSubmit: (event) => { event.preventDefault(); persist(); } }, [
+      field("Navn", name),
+      field("Budsjett, det du betaler", budget),
+      field("Fødselsår", birthYear),
+      field("Status", status),
+      field("Antall som deler, inkludert deg", shareCount),
+      field("Tillegg i kroner, bare ved spleis", extra),
+      el("div", { className: "span-2" }, [
+        el("span", { className: "muted", text: "Stikkord" }),
+        el("div", { className: "search-row" }, [
+          interestInput,
+          el("button", { type: "button", className: "secondary", text: "Legg til", onClick: addInterest }),
+        ]),
+        chips,
+      ]),
+      el("div", { className: "span-2 actions" }, [
+        el("button", { type: "submit", text: "Lagre" }),
+        el("button", { type: "button", text: "Hent forslag", onClick: () => search("interests") }),
+      ]),
+      message,
+      ageLine,
+    ]),
+    el("section", { className: "panel" }, [
+      el("h2", { text: "Valgt gave" }),
+      chosen,
+    ]),
+    el("section", { className: "panel" }, [
+      el("h2", { text: "Eget søk" }),
+      el("p", { className: "hint", text: "Samme aldersregel som stikkordene. Prisjakt viser inntil 15 treff, deretter Finn med inntil 5." }),
+      el("div", { className: "search-row" }, [
+        manual,
+        el("button", { type: "button", text: "Søk", onClick: () => search("manual") }),
+      ]),
+    ]),
+    results,
+  );
+  interestInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      addInterest();
+    }
+  });
+
+  function ensureDelete() {
+    if (document.querySelector("#delete-person")) return;
+    const remove = el("button", { id: "delete-person", type: "button", className: "danger", text: "Slett person" });
+    remove.addEventListener("click", async () => {
+      if (remove.dataset.confirm !== "yes") {
+        remove.dataset.confirm = "yes";
+        remove.textContent = "Bekreft sletting";
+        return;
+      }
+      liste.people = liste.people.filter((person) => person.id !== draft.id);
+      await saveListe();
+      draft = null;
+      location.hash = "#/";
+    });
+    app.append(el("p", {}, [remove]));
+  }
+  if (existing) ensureDelete();
+}
+
+function drawGroup(group, container, onChosen) {
+  const section = el("section", { className: "group" });
+  section.append(el("h2", { text: group.label }));
+  if (group.query) section.append(el("p", { className: "hint", text: `Søkte etter «${group.query}».` }));
+  for (const error of group.errors ?? []) section.append(el("p", { className: "error", text: error }));
+  if ((group.results ?? []).length === 0 && !(group.errors ?? []).length) {
+    section.append(el("p", { text: "Ingen treff innenfor budsjettet." }));
+  }
+  for (const hit of group.results ?? []) section.append(drawHit(hit, onChosen));
+  container.append(section);
+}
+
+function drawHit(hit, onChosen) {
+  const row = el("article", { className: "result" });
+  const copy = el("div", {});
+  copy.append(
+    el("p", {}, [el("span", { className: "badge", text: hit.source === "finn" ? "Finn" : "Prisjakt" })]),
+    el("h3", {}, [el("a", { href: hit.url, target: "_blank", rel: "noopener noreferrer", text: hit.name })]),
+  );
+  if (hit.price == null) {
+    const price = el("input", { type: "number", min: "0", step: "1", inputmode: "numeric", "aria-label": "Pris" });
+    const save = el("button", { type: "button", className: "secondary", text: "Lagre pris" });
+    save.addEventListener("click", async () => {
+      const value = Number(price.value);
+      if (!Number.isFinite(value) || value < 0) return;
+      liste.savedPrices[hit.url] = { price: value, name: hit.name };
+      await saveListe();
+      const share = myShare(value, draft);
+      if (draft.budget != null && share > draft.budget) {
+        row.remove();
+        return;
+      }
+      hit.price = value;
+      hit.myShare = share;
+      hit.fromSaved = true;
+      row.replaceWith(drawHit(hit, onChosen));
+    });
+    copy.append(el("p", { className: "muted", text: "Uten pris. Åpne annonsen og legg inn prisen hvis du finner den." }));
+    copy.append(el("div", { className: "price-row" }, [price, save]));
+    row.append(copy, el("button", { type: "button", disabled: "true", text: "Legg inn pris først" }));
+    return row;
+  }
+  copy.append(el("p", { text: `${formatKr(hit.price)} i butikken. Din del ${formatKr(hit.myShare)}.` }));
+  if (hit.fromSaved) copy.append(el("p", { className: "hint", text: "Pris du la inn." }));
+  const choose = el("button", { type: "button", text: "Velg" });
+  choose.addEventListener("click", () => {
+    draft.chosen = { name: hit.name, price: hit.price, url: hit.url, source: hit.source };
+    onChosen();
+  });
+  row.append(copy, choose);
+  return row;
+}
+
+function renderSettings() {
+  const settings = liste.settings;
+  const youngMaxAge = el("input", { type: "number", min: "0", step: "1", value: String(settings.youngMaxAge) });
+  const youngSpan = el("input", { type: "number", min: "0", step: "1", value: String(settings.youngSpan) });
+  const olderSpan = el("input", { type: "number", min: "0", step: "1", value: String(settings.olderSpan) });
+  const adultAge = el("input", { type: "number", min: "1", step: "1", value: String(settings.adultAge) });
+  const cutoff = el("input", { type: "number", min: "1", step: "1", value: String(settings.childAgeCutoff) });
+  const categories = el("textarea", { text: settings.childCategories.join("\n") });
+  const message = el("p", { className: "hint" });
+  app.append(
+    el("h1", { text: "Innstillinger" }),
+    el("p", { className: "lede", text: "Standard er ett år til hver side til og med 6 år, to år til hver side til 18, og ingen årsspenn fra 18. Barneleker skjules da." }),
+    el("form", { className: "panel grid", onSubmit: async (event) => {
+      event.preventDefault();
+      liste.settings = {
+        ...liste.settings,
+        youngMaxAge: Number(youngMaxAge.value),
+        youngSpan: Number(youngSpan.value),
+        olderSpan: Number(olderSpan.value),
+        adultAge: Number(adultAge.value),
+        childAgeCutoff: Number(cutoff.value),
+        childCategories: categories.value.split(/\n+/).map((line) => line.trim()).filter(Boolean),
+      };
+      try {
+        await saveListe();
+        youngMaxAge.value = String(liste.settings.youngMaxAge);
+        youngSpan.value = String(liste.settings.youngSpan);
+        olderSpan.value = String(liste.settings.olderSpan);
+        adultAge.value = String(liste.settings.adultAge);
+        cutoff.value = String(liste.settings.childAgeCutoff);
+        categories.value = liste.settings.childCategories.join("\n");
+        message.textContent = "Lagret.";
+        message.className = "hint";
+      } catch (error) {
+        message.textContent = error.message;
+        message.className = "error";
+      }
+    } }, [
+      field("Smal aldersgrense, til og med", youngMaxAge),
+      field("År til hver side under den grensen", youngSpan),
+      field("År til hver side videre opp mot voksen", olderSpan),
+      field("Voksen fra og med alder", adultAge),
+      field("Skjul annonser med alder under", cutoff),
+      el("label", { className: "span-2" }, [el("span", { text: "Barnekategorier, ett ord per linje" }), categories]),
+      el("div", { className: "span-2 actions" }, [el("button", { type: "submit", text: "Lagre innstillinger" })]),
+      message,
+    ]),
+  );
+}
+
+async function render() {
+  app.replaceChildren(el("p", { text: "Laster…" }));
+  try {
+    if (!liste) await loadListe();
+    app.replaceChildren();
+    const page = route();
+    if (page.name === "home") {
+      draft = null;
+      renderHome();
+    } else if (page.name === "settings") renderSettings();
+    else renderEdit(page.id);
+  } catch (error) {
+    app.replaceChildren(el("p", { className: "error", text: error.message }));
+  }
+}
+
+window.addEventListener("hashchange", () => {
+  const page = route();
+  if (page.name === "edit" && page.id && draft?.id === page.id) return;
+  if (page.name !== "edit") draft = null;
+  render();
+});
+render();

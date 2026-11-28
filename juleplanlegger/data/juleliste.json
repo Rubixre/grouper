@@ -1,0 +1,12 @@
+{
+  "people": [],
+  "savedPrices": {},
+  "settings": {
+    "youngMaxAge": 6,
+    "youngSpan": 1,
+    "olderSpan": 2,
+    "adultAge": 18,
+    "childAgeCutoff": 18,
+    "childCategories": ["leker", "baby", "barneutstyr", "barneklær", "barnemøbler"]
+  }
+}
