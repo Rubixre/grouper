@@ -6,6 +6,7 @@ import { statusLabel, statuses } from "/lib/settings.js";
 const app = document.querySelector("#app");
 let liste = null;
 let draft = null;
+let notice = "";
 
 function el(tag, props = {}, children = []) {
   const node = document.createElement(tag);
@@ -122,7 +123,7 @@ function renderEdit(id) {
         };
   }
   const year = calendarYear();
-  const name = el("input", { value: draft.name, autocomplete: "name", required: "true" });
+  const name = el("input", { id: "person-name", value: draft.name, autocomplete: "name", required: "true" });
   const budget = el("input", { type: "number", min: "0", step: "1", value: draft.budget ?? "" });
   const birthYear = el("input", { type: "number", min: "1900", max: "2100", step: "1", value: draft.birthYear ?? "" });
   const shareCount = el("input", { type: "number", min: "1", step: "1", value: String(draft.shareCount) });
@@ -130,6 +131,10 @@ function renderEdit(id) {
   const status = el("select", {}, statuses.map((item) => el("option", { value: item.id, text: item.label, ...(item.id === draft.status ? { selected: "selected" } : {}) })));
   const interestInput = el("input", { placeholder: "For eksempel strikking" });
   const message = el("p", { className: "hint", id: "form-message" });
+  if (notice) {
+    message.textContent = notice;
+    notice = "";
+  }
   const ageLine = el("p", { className: "hint", text: draft.birthYear ? ageSummary(draft.birthYear, liste.settings, year) : "Fødselsår mangler." });
   const chips = el("div", { className: "chips" });
   const results = el("div", { id: "results" });
@@ -202,18 +207,27 @@ function renderEdit(id) {
   }
   drawChosen();
 
-  async function persist() {
+  async function persist(options = {}) {
     readForm();
     if (!draft.name) {
       message.textContent = "Skriv inn et navn før du lagrer.";
       message.className = "error";
       return false;
     }
+    const wasNew = !personById(draft.id);
     const index = liste.people.findIndex((person) => person.id === draft.id);
     if (index === -1) liste.people.push(structuredClone(draft));
     else liste.people[index] = structuredClone(draft);
     try {
       await saveListe();
+      if (options.resetAfterNew && wasNew) {
+        notice = `${draft.name} er lagret. Skjemaet er klart for neste person.`;
+        draft = null;
+        window.scrollTo(0, 0);
+        if ((location.hash || "#/") !== "#/ny") location.hash = "#/ny";
+        else render();
+        return true;
+      }
       draft = structuredClone(personById(draft.id));
       message.textContent = "Lagret.";
       message.className = "hint";
@@ -223,6 +237,7 @@ function renderEdit(id) {
       ensureDelete();
       return true;
     } catch (error) {
+      if (wasNew) liste.people = liste.people.filter((person) => person.id !== draft.id);
       message.textContent = error.message;
       message.className = "error";
       return false;
@@ -268,7 +283,7 @@ function renderEdit(id) {
   app.append(
     el("p", {}, [el("a", { href: "#/", text: "Tilbake til oversikten" })]),
     el("h1", { id: "page-title", text: existing ? draft.name || "Person" : "Ny person" }),
-    el("form", { className: "panel grid", onSubmit: (event) => { event.preventDefault(); persist(); } }, [
+    el("form", { className: "panel grid", onSubmit: (event) => { event.preventDefault(); persist({ resetAfterNew: true }); } }, [
       field("Navn", name),
       field("Budsjett, det du betaler", budget),
       field("Fødselsår", birthYear),
@@ -328,6 +343,7 @@ function renderEdit(id) {
     app.append(el("p", {}, [remove]));
   }
   if (existing) ensureDelete();
+  if (!existing && !draft.name) document.querySelector("#person-name")?.focus();
 }
 
 function drawGroup(group, container, onChosen) {
