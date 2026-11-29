@@ -9,7 +9,7 @@ import { visibleError } from "../lib/errors.js";
 import { sanitizeListe, searchBlockers, suggestionBlockers } from "../lib/liste.js";
 import { myShare, priceBand, totals } from "../lib/money.js";
 import { defaultSettings } from "../lib/settings.js";
-import { pickGifts, suggestGifts } from "../src/assistant.js";
+import { pickGifts, planGifts, suggestGifts } from "../src/assistant.js";
 import { parseFinnHtml } from "../src/finn.js";
 import { normalizePrisjaktNode } from "../src/prisjakt.js";
 import { runSearch } from "../src/search.js";
@@ -227,6 +227,20 @@ test("assistenten bruker kjønn, alder og interesser, og holder seg i verdibånd
   const boy = pickGifts({ name: "Bo", budget: 300, birthYear: 2018, gender: "gutt", interests: ["fotball"], shareCount: 1, extraKr: 0 }, settings);
   assert.equal(boy[0].name, "Select Numero 10 fotball, størrelse 4");
   assert.ok(boy.every((hit) => /fotball/i.test(hit.name)));
+  const cheaper = pickGifts({ name: "Bo", budget: 250, birthYear: 2018, gender: "gutt", interests: ["fotball"], shareCount: 1, extraKr: 0 }, settings);
+  assert.equal(cheaper[0].name, "Select Talento fotball, størrelse 4");
+  assert.equal(cheaper.some((hit) => hit.price >= 270), false);
+
+  const mixed = planGifts({ name: "Agathe", budget: 300, birthYear: 2016, gender: "jente", interests: ["tegning", "gaming", "dinosaurer"], shareCount: 1, extraKr: 0 }, settings);
+  assert.deepEqual(mixed.hits.slice(0, 3).map((hit) => hit.name), [
+    "Staedtler pigment liner, 6 stk, og skissebok A4",
+    "Nintendo eShop gavekort, 300 kr",
+    "Caran d'Ache Fibralo, 15 tusjer",
+  ]);
+  assert.deepEqual(mixed.misses, ["dinosaurer"]);
+  const explained = await suggestGifts({ name: "Agathe", budget: 300, birthYear: 2016, gender: "jente", interests: ["tegning", "dinosaurer"], shareCount: 1, extraKr: 0 }, settings);
+  assert.match(explained.errors[0], /dinosaurer/);
+  assert.equal(explained.basis.includes("tegning, dinosaurer"), true);
 
   const farm = pickGifts({ name: "Bo", budget: 500, birthYear: 2020, gender: "gutt", interests: ["gård"], shareCount: 1, extraKr: 0 }, settings);
   assert.equal(farm[0].name, "Playmobil Country stor låve med dyr");

@@ -190,9 +190,13 @@ function renderEdit(id) {
     })));
   }
   function addInterest() {
-    const label = interestInput.value.trim();
-    if (!label) return;
-    if (!draft.interests.some((item) => item.toLowerCase() === label.toLowerCase())) draft.interests.push(label.slice(0, 40));
+    const raw = interestInput.value.trim();
+    if (!raw) return;
+    for (const part of raw.split(/[,;]+/)) {
+      const label = part.trim().slice(0, 40);
+      if (!label) continue;
+      if (!draft.interests.some((item) => item.toLowerCase() === label.toLowerCase())) draft.interests.push(label);
+    }
     interestInput.value = "";
     drawChips();
     results.replaceChildren();
@@ -249,6 +253,7 @@ function renderEdit(id) {
   drawChosen();
 
   async function persist(options = {}) {
+    addInterest();
     readForm();
     if (!draft.name) {
       message.textContent = "Skriv inn et navn før du lagrer.";
@@ -390,7 +395,7 @@ function renderEdit(id) {
       ]),
       message,
       ageLine,
-      el("p", { className: "hint", text: "Hent forslag velger gaver i siden ut fra kjønn og alder. Stikkord tas med når de er fylt inn. Forslagene kommer rett under." }),
+      el("p", { className: "hint", text: "Hvert stikkord gir egne forslag. Tekst som står i feltet tas med, også om du ikke har trykket Legg til. Endrer du budsjett, alder eller stikkord, trykk Hent forslag på nytt." }),
     ]),
     results,
     el("section", { className: "panel" }, [
@@ -448,7 +453,9 @@ function drawGroup(group, container, onChosen) {
     const range = band ? ` Verdi ${formatKr(band.low)}–${formatKr(band.high)}.` : "";
     section.append(el("p", { className: "hint", text: `Søkte etter «${group.query}».${range} ${fromPrisjakt} fra Prisjakt, ${fromFinn} fra Finn.` }));
   }
-  for (const error of group.errors ?? []) section.append(el("p", { className: "error", text: error }));
+  for (const error of group.errors ?? []) {
+    section.append(el("p", { className: error.startsWith("Ingen «") ? "hint" : "error", text: error }));
+  }
   if (results.length === 0 && !(group.errors ?? []).length) {
     section.append(el("p", { text: group.source === "assistent" ? "Assistenten hadde ingen forslag i verdibåndet." : "Ingen treff med verdi nær budsjettet." }));
   }

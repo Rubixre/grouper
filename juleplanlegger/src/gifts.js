@@ -28,6 +28,7 @@ const child = [
   gift("Schleich Horse Club hest med rytter", 469, 6, ["gård", "hest", "dyr", "schleich"], "Hest, sal og rytter fra Horse Club. Figuren er i samme skala som bondegården."),
   gift("BRIO bondegård med dyr og gjerde", 529, 6, ["gård", "bondegård", "tog", "brio"], "Gårdsbygning i tre som kan kobles på et BRIO-tog."),
   gift("Select Brillant Super fotball, størrelse 3", 299, 6, ["fotball", "sport"], "Str. 3 er kampballen for de yngste. Omkretsen passer en seksåring."),
+  gift("Fotballmål i stål, 2×1 meter", 499, 6, ["fotball", "sport"], "Et lite mål til hagen. Størrelsen passer en seksåring."),
   gift("LEGO City brannbil med stige", 329, 6, ["lego", "bil", "brann"], "Brannbil med stige og en minifigur. Settet er merket 5+."),
 
   gift("4M KidzLabs krystalldyrking", 299, 7, ["eksperiment", "vitenskap"], "Et sett der en sjuåring dyrker krystaller selv. Det følger med det som trengs."),
@@ -39,6 +40,7 @@ const child = [
   gift("Siku Super Volvo FH trekkvogn med henger", 279, 8, ["bil", "lastebil", "volvo", "siku"], "Trykkstøpt lastebil i metall, Volvo FH med henger, i lekestørrelse for åtteåringer."),
   gift("Maisto Volvo XC60 1:24", 249, 8, ["bil", "volvo", "maisto"], "Stor modellbil i skala 1:24, med dører som kan åpnes."),
   gift("Hot Wheels 10-pack biler", 229, 8, ["bil", "hot wheels"], "Ti navngitte Hot Wheels-biler i én eske."),
+  gift("Select Talento fotball, størrelse 4", 249, 8, ["fotball", "sport"], "Treningsball i str. 4 til en åtteåring."),
   gift("Select Numero 10 fotball, størrelse 4", 299, 8, ["fotball", "sport"], "Str. 4 er ballen for 8–12 år i klubb. Denne er valgt for den som fyller 8."),
   gift("Derbystar Brillant APS fotball, størrelse 4", 329, 8, ["fotball", "sport"], "Kampball i str. 4, den vanlige størrelsen når de går fra str. 3."),
 
@@ -52,6 +54,7 @@ const child = [
   gift("Djeco DIY drømmefanger", 289, 10, ["kreativ", "hobby", "djeco"], "Sett med ring, tråd og fjær der de lager drømmefangeren selv."),
   gift("Plus-Plus 240 brikker, pastel", 349, 10, ["kreativ", "bygge", "plus-plus"], "240 pastellbrikker og en byggeplate. Eske merket 5+, valgt for en tiåring som bygger."),
   gift("Nintendo eShop gavekort, 250 kr", 250, 10, ["gaming", "spill", "nintendo"], "Kort på 250 kroner til Nintendo eShop. De velger spillet selv på Switch."),
+  gift("Nintendo eShop gavekort, 300 kr", 300, 10, ["gaming", "spill", "nintendo"], "Kort på 300 kroner til Nintendo eShop. De velger spillet selv på Switch."),
   gift("PlayStation Store gavekort, 250 kr", 250, 10, ["gaming", "spill", "playstation"], "Kort på 250 kroner til PlayStation Store."),
   gift("Xbox gavekort, 250 kr", 250, 10, ["gaming", "spill", "xbox"], "Kort på 250 kroner til Microsoft Store for Xbox."),
   gift("PowerA kontroll til Nintendo Switch, kablet", 249, 10, ["gaming", "spill", "nintendo"], "Ekstra håndkontroll med ledning til Switch."),

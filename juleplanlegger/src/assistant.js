@@ -40,26 +40,12 @@ function matchesInterest(gift, interests) {
   });
 }
 
-export function pickGifts(person, settings) {
-  const year = settings.year ?? calendarYear();
-  const age = ageInYear(person.birthYear, year);
-  const rule = ageRule(age, settings);
-  const band = priceBand(person.budget);
-  const interests = (person.interests ?? []).filter(Boolean);
-  if (!band) return [];
-  const fitting = gifts.filter((gift) => (
-    fitsAge(gift, rule, age)
-    && fitsGender(gift, person.gender)
-    && gift.price >= band.low
-    && gift.price <= band.high
-  ));
-  const matched = fitting.filter((gift) => matchesInterest(gift, interests));
-  const pool = interests.length && matched.length ? matched : fitting;
-  const chosen = pool
-    .map((gift, index) => ({ gift, index }))
-    .sort((a, b) => Math.abs(a.gift.price - person.budget) - Math.abs(b.gift.price - person.budget) || a.index - b.index)
-    .map((item) => item.gift);
-  return chosen.slice(0, SHOW).map((gift) => ({
+function byBudget(budget) {
+  return (a, b) => Math.abs(a.gift.price - budget) - Math.abs(b.gift.price - budget) || a.index - b.index;
+}
+
+function asHit(gift, person) {
+  return {
     source: "assistent",
     name: gift.name,
     price: gift.price,
@@ -68,17 +54,70 @@ export function pickGifts(person, settings) {
     image: "",
     category: "",
     myShare: myShare(gift.price, person),
+  };
+}
+
+export function planGifts(person, settings) {
+  const year = settings.year ?? calendarYear();
+  const age = ageInYear(person.birthYear, year);
+  const rule = ageRule(age, settings);
+  const band = priceBand(person.budget);
+  const interests = (person.interests ?? []).map((item) => String(item).trim()).filter(Boolean);
+  if (!band) return { hits: [], misses: [] };
+  const fitting = gifts
+    .map((gift, index) => ({ gift, index }))
+    .filter(({ gift }) => (
+      fitsAge(gift, rule, age)
+      && fitsGender(gift, person.gender)
+      && gift.price >= band.low
+      && gift.price <= band.high
+    ));
+  if (!interests.length) {
+    return { hits: fitting.sort(byBudget(person.budget)).slice(0, SHOW).map(({ gift }) => asHit(gift, person)), misses: [] };
+  }
+  const groups = interests.map((interest) => ({
+    interest,
+    gifts: fitting.filter(({ gift }) => matchesInterest(gift, [interest])).sort(byBudget(person.budget)),
   }));
+  const chosen = [];
+  const seen = new Set();
+  let progressed = true;
+  while (chosen.length < SHOW && progressed) {
+    progressed = false;
+    for (const group of groups) {
+      const next = group.gifts.find(({ gift }) => !seen.has(gift.name));
+      if (!next) continue;
+      seen.add(next.gift.name);
+      chosen.push(next.gift);
+      progressed = true;
+      if (chosen.length >= SHOW) break;
+    }
+  }
+  const misses = groups.filter((group) => group.gifts.length === 0).map((group) => group.interest);
+  const hits = (chosen.length ? chosen : fitting.sort(byBudget(person.budget)).slice(0, SHOW).map(({ gift }) => gift))
+    .map((gift) => asHit(gift, person));
+  return { hits, misses };
+}
+
+export function pickGifts(person, settings) {
+  return planGifts(person, settings).hits;
 }
 
 export async function suggestGifts(person, settings) {
-  const hits = pickGifts(person, settings);
+  const { hits, misses } = planGifts(person, settings);
+  const band = priceBand(person.budget);
+  const errors = misses.map((interest) => (
+    band
+      ? `Ingen «${interest}» mellom ${band.low} og ${band.high} kr for denne alderen.`
+      : `Ingen «${interest}» for denne alderen.`
+  ));
+  if (!hits.length) errors.push("Assistenten hadde ingen forslag i verdibåndet.");
   return {
     label: "Forslag fra assistenten",
     source: "assistent",
     basis: assistantBasis(person, settings),
     query: "",
     results: hits,
-    errors: hits.length ? [] : ["Assistenten hadde ingen forslag i verdibåndet."],
+    errors,
   };
 }
