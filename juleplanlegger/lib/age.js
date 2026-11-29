@@ -33,6 +33,9 @@ export function ageSummary(birthYear, settings, year) {
   if (rule.adult) {
     return `Fyller ${age} år i ${year}. Søket bruker ikke årsspenn, og skjuler barneleker.`;
   }
+  if (rule.low === rule.high) {
+    return `Fyller ${age} år i ${year}. Varer som oppgir en annen alder enn ${age} år, skjules.`;
+  }
   return `Fyller ${age} år i ${year}. Varer som selv oppgir en alder utenfor ${rule.low}–${rule.high} år, skjules.`;
 }
 

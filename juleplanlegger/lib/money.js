@@ -24,8 +24,8 @@ export function myShare(price, person) {
   return roundKr(amount / count + normalizeExtra(person?.extraKr));
 }
 
-// Budsjettet er omtrentlig verdi på varen. 300 gir 180–350: litt over er greit,
-// og varer rundt 50 kr er for langt unna. Din del ved spleis kan likevel være lavere.
+// Budsjettet er omtrentlig verdi på varen. 300 gir 270–350: nedre grense
+// ligger tett på budsjettet, og litt over er fortsatt greit. Din del ved spleis kan være lavere.
 function wholeKr(value) {
   return Math.round(Number(value));
 }
@@ -33,7 +33,7 @@ function wholeKr(value) {
 export function priceBand(budget) {
   const value = Number(budget);
   if (!Number.isFinite(value) || value < 0) return null;
-  return { low: wholeKr(value * 0.6), high: wholeKr((value * 7) / 6) };
+  return { low: wholeKr(value * 0.9), high: wholeKr((value * 7) / 6) };
 }
 
 export function inPriceBand(price, budget) {

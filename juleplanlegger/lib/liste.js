@@ -40,6 +40,12 @@ export function sanitizeSettings(input) {
   if (settings.youngMaxAge >= settings.adultAge) {
     settings.youngMaxAge = Math.max(0, settings.adultAge - 1);
   }
+  const version = integerIn(source.ageSpanVersion, 1, 10);
+  if (version == null && settings.youngSpan === 1 && settings.olderSpan === 2) {
+    settings.youngSpan = 0;
+    settings.olderSpan = 0;
+  }
+  settings.ageSpanVersion = defaultSettings.ageSpanVersion;
   return settings;
 }
 

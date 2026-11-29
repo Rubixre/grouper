@@ -33,22 +33,24 @@ test("oversikten summerer budsjett og din del av valgte gaver", () => {
   assert.equal(sum.chosen, 650);
 });
 
-test("alder bruker fødselsår og standardintervaller", () => {
-  assert.deepEqual(ageRule(6, settings), { adult: false, span: 1, low: 5, high: 7 });
-  assert.deepEqual(ageRule(8, settings), { adult: false, span: 2, low: 6, high: 10 });
-  assert.deepEqual(ageRule(17, settings), { adult: false, span: 2, low: 15, high: 19 });
+test("alder er nøyaktig det året personen fyller", () => {
+  assert.deepEqual(ageRule(6, settings), { adult: false, span: 0, low: 6, high: 6 });
+  assert.deepEqual(ageRule(8, settings), { adult: false, span: 0, low: 8, high: 8 });
+  assert.deepEqual(ageRule(17, settings), { adult: false, span: 0, low: 17, high: 17 });
   assert.equal(ageRule(18, settings).adult, true);
   assert.equal(withAgeQuery("strikking", 2018, settings, 2026).query, "strikking");
   assert.equal(withAgeQuery("kaffe", 1986, settings, 2026).query, "kaffe");
   const childRule = ageRule(8, settings);
   assert.equal(fitsAgeSpan({ name: "Duplo", description: "0-2 år", category: "" }, childRule), false);
+  assert.equal(fitsAgeSpan({ name: "Brettspill", description: "5-7 år", category: "" }, childRule), false);
   assert.equal(fitsAgeSpan({ name: "Brettspill", description: "6-10 år", category: "" }, childRule), true);
   assert.equal(fitsAgeSpan({ name: "Garn", description: "", category: "Hobby" }, childRule), true);
 });
 
-test("budsjett 300 gir verdibånd 180–350", () => {
-  assert.deepEqual(priceBand(300), { low: 180, high: 350 });
-  assert.deepEqual(priceBand(250), { low: 150, high: 292 });
+test("budsjett 300 gir verdibånd 270–350", () => {
+  assert.deepEqual(priceBand(300), { low: 270, high: 350 });
+  assert.deepEqual(priceBand(250), { low: 225, high: 292 });
+  assert.deepEqual(priceBand(500), { low: 450, high: 583 });
 });
 
 test("barneleker gjenkjennes uten å treffe Babyliss", () => {
@@ -73,16 +75,16 @@ test("treff filtreres på verdibånd, voksenregel og kilderekkefølge", () => {
     { source: "prisjakt", name: "Billig", url: "https://www.prisjakt.no/e", price: 50, category: "Kaffe", description: "" },
   ];
   const kept = selectHits(hits, adult, settings, {
-    "https://www.prisjakt.no/c": { price: 400, name: "Uten pris" },
+    "https://www.prisjakt.no/c": { price: 499, name: "Uten pris" },
   }, 15);
   assert.deepEqual(kept.map((hit) => hit.name), ["Uten pris", "Kaffe"]);
   assert.equal(kept[0].fromSaved, true);
-  assert.equal(kept[0].price, 400);
+  assert.equal(kept[0].price, 499);
 
   const child = { name: "Bo", budget: 300, birthYear: 2018, shareCount: 3, extraKr: 0 };
   const childHits = [
-    { source: "prisjakt", name: "Duplo", url: "https://www.prisjakt.no/duplo", price: 250, category: "Leker", description: "0-2 år" },
-    { source: "prisjakt", name: "Brettspill", url: "https://www.prisjakt.no/spill", price: 250, category: "", description: "6-10 år" },
+    { source: "prisjakt", name: "Duplo", url: "https://www.prisjakt.no/duplo", price: 300, category: "Leker", description: "0-2 år" },
+    { source: "prisjakt", name: "Brettspill", url: "https://www.prisjakt.no/spill", price: 280, category: "", description: "6-10 år" },
     { source: "prisjakt", name: "Sokker", url: "https://www.prisjakt.no/sokker", price: 50, category: "", description: "" },
     { source: "prisjakt", name: "LEGO", url: "https://www.prisjakt.no/lego", price: 300, category: "Leker", description: "" },
   ];
@@ -91,8 +93,8 @@ test("treff filtreres på verdibånd, voksenregel og kilderekkefølge", () => {
   assert.equal(toys[1].myShare, 100);
 
   const merged = mergeSources(
-    [{ source: "prisjakt", name: "Først", url: "https://www.prisjakt.no/1", price: 400, category: "", description: "" }],
-    [{ source: "finn", name: "Så Finn", url: "https://www.finn.no/1", price: 400, category: "", description: "" }],
+    [{ source: "prisjakt", name: "Først", url: "https://www.prisjakt.no/1", price: 500, category: "", description: "" }],
+    [{ source: "finn", name: "Så Finn", url: "https://www.finn.no/1", price: 500, category: "", description: "" }],
     adult,
     settings,
     {},
@@ -207,20 +209,33 @@ test("søk krever navn, budsjett og fødselsår, ikke stikkord", () => {
 test("assistenten bruker kjønn, alder og interesser, og holder seg i verdibåndet", async () => {
   const child = { name: "Agathe", budget: 300, birthYear: 2016, gender: "jente", interests: ["tegning"], shareCount: 2, extraKr: 0 };
   const ideas = pickGifts(child, settings);
-  assert.deepEqual(ideas.map((hit) => hit.name), ["Tusjsett og tegneblokk"]);
-  assert.ok(ideas.every((hit) => hit.price >= 180 && hit.price <= 350));
-  assert.equal(ideas.some((hit) => hit.name === "Kosebamse"), false);
-  assert.equal(ideas[0].myShare, 114.5);
+  assert.deepEqual(ideas.map((hit) => hit.name), [
+    "Staedtler pigment liner, 6 stk, og skissebok A4",
+    "Caran d'Ache Fibralo, 15 tusjer",
+  ]);
+  assert.ok(ideas.every((hit) => hit.price >= 270 && hit.price <= 350));
+  assert.equal(ideas[0].myShare, 149.5);
   assert.match(ideas[0].url, /^https:\/\/www\.google\.com\/search/);
 
   const boy = pickGifts({ name: "Bo", budget: 300, birthYear: 2018, gender: "gutt", interests: ["fotball"], shareCount: 1, extraKr: 0 }, settings);
-  assert.equal(boy[0].name, "Fotball størrelse 3");
-  assert.equal(boy.some((hit) => hit.name === "Dagbok med lås"), false);
+  assert.equal(boy[0].name, "Select Numero 10 fotball, størrelse 4");
+  assert.ok(boy.every((hit) => /fotball/i.test(hit.name)));
+
+  const farm = pickGifts({ name: "Bo", budget: 500, birthYear: 2020, gender: "gutt", interests: ["gård"], shareCount: 1, extraKr: 0 }, settings);
+  assert.equal(farm[0].name, "Playmobil Country stor låve med dyr");
+  assert.equal(farm.length, 4);
+  assert.ok(farm.every((hit) => hit.price >= 450 && hit.price <= 583));
+  assert.equal(farm.some((hit) => /fotball|skyline/i.test(hit.name)), false);
+
+  const nine = pickGifts({ name: "Ida", budget: 250, birthYear: 2017, gender: "jente", interests: ["tegning"], shareCount: 1, extraKr: 0 }, settings);
+  assert.equal(nine[0].name, "Faber-Castell Goldfaber Aqua, 12 tusjer");
+  assert.equal(nine.some((hit) => hit.name.startsWith("Staedtler")), false);
 
   const adult = pickGifts({ name: "Ada", budget: 300, birthYear: 1980, gender: "kvinne", interests: [] }, settings);
   assert.ok(adult.length > 0);
-  assert.equal(adult.some((hit) => /lego|kosebamse|tusj/i.test(hit.name)), false);
-  assert.equal(adult.some((hit) => hit.name === "Barberingssett"), false);
+  assert.ok(adult.every((hit) => hit.price >= 270 && hit.price <= 350));
+  assert.equal(adult.some((hit) => /lego|duplo|fotball|tusj/i.test(hit.name)), false);
+  assert.equal(adult.some((hit) => hit.name.startsWith("Proraso")), false);
 
   let called = false;
   const result = await runSearch(child, settings, {}, "interests", "", {
@@ -229,7 +244,7 @@ test("assistenten bruker kjønn, alder og interesser, og holder seg i verdibånd
   });
   assert.equal(called, false);
   assert.equal(result.error, null);
-  assert.equal(result.groups[0].results[0].name, "Tusjsett og tegneblokk");
+  assert.equal(result.groups[0].results[0].name, "Staedtler pigment liner, 6 stk, og skissebok A4");
   assert.equal(result.groups[0].source, "assistent");
 
   const stored = sanitizeListe({
@@ -245,7 +260,13 @@ test("assistenten bruker kjønn, alder og interesser, og holder seg i verdibånd
   assert.equal(stored.people[0].gender, "");
   assert.equal(stored.people[0].chosen.source, "assistent");
   assert.equal(stored.people[0].chosen.note, "Rolig lesing.");
-  assert.equal((await suggestGifts(child, settings)).results[0].name, "Tusjsett og tegneblokk");
+  assert.equal((await suggestGifts(child, settings)).results[0].name, "Staedtler pigment liner, 6 stk, og skissebok A4");
+  const migrated = sanitizeListe({ settings: { youngSpan: 1, olderSpan: 2, youngMaxAge: 6 } });
+  assert.equal(migrated.settings.youngSpan, 0);
+  assert.equal(migrated.settings.olderSpan, 0);
+  const custom = sanitizeListe({ settings: { youngSpan: 1, olderSpan: 2, ageSpanVersion: 2 } });
+  assert.equal(custom.settings.youngSpan, 1);
+  assert.equal(custom.settings.olderSpan, 2);
 });
 
 test("listen saneres og serveren lagrer den", async () => {

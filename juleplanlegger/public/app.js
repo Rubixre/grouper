@@ -59,7 +59,7 @@ function renderHome() {
   const year = calendarYear();
   app.append(
     el("h1", { text: "Hvem som får gave" }),
-    el("p", { className: "lede", text: "Budsjettet er omtrentlig verdi på gaven. 300 kroner viser gaver fra 180 til 350. Det du betaler kan være lavere når dere deler." }),
+    el("p", { className: "lede", text: "Budsjettet er omtrentlig verdi på gaven. 300 kroner viser gaver fra 270 til 350. Det du betaler kan være lavere når dere deler." }),
     el("section", { className: "totals" }, [
       el("div", { className: "total" }, [
         el("span", { text: "Omtrentlig gaveverdi" }),
@@ -514,7 +514,7 @@ function renderSettings() {
   const message = el("p", { className: "hint" });
   app.append(
     el("h1", { text: "Innstillinger" }),
-    el("p", { className: "lede", text: "Standard er ett år til hver side til og med 6 år, to år til hver side til 18, og ingen årsspenn fra 18. Barneleker skjules da." }),
+    el("p", { className: "lede", text: "Standard er nøyaktig alder. 6 år treffer bare varer for 6 år. Fra 18 år brukes ikke årsspenn, og barneleker skjules." }),
     el("form", { className: "panel grid", onSubmit: async (event) => {
       event.preventDefault();
       liste.settings = {

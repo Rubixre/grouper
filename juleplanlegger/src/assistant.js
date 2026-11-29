@@ -21,8 +21,8 @@ export function assistantBasis(person, settings) {
 }
 
 function fitsAge(gift, rule, age) {
-  if (rule.adult) return gift.minAge >= 14 && gift.maxAge >= 18;
-  return age >= gift.minAge && age <= gift.maxAge;
+  if (rule.adult) return gift.minAge >= 18;
+  return gift.minAge === age && gift.maxAge === age;
 }
 
 function fitsGender(gift, gender) {
@@ -54,7 +54,11 @@ export function pickGifts(person, settings) {
     && gift.price <= band.high
   ));
   const matched = fitting.filter((gift) => matchesInterest(gift, interests));
-  const chosen = interests.length && matched.length ? matched : fitting;
+  const pool = interests.length && matched.length ? matched : fitting;
+  const chosen = pool
+    .map((gift, index) => ({ gift, index }))
+    .sort((a, b) => Math.abs(a.gift.price - person.budget) - Math.abs(b.gift.price - person.budget) || a.index - b.index)
+    .map((item) => item.gift);
   return chosen.slice(0, SHOW).map((gift) => ({
     source: "assistent",
     name: gift.name,

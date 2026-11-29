@@ -5,8 +5,9 @@ export const PRISJAKT_PAGES = 6;
 
 export const defaultSettings = {
   youngMaxAge: 6,
-  youngSpan: 1,
-  olderSpan: 2,
+  youngSpan: 0,
+  olderSpan: 0,
+  ageSpanVersion: 2,
   adultAge: 18,
   childAgeCutoff: 18,
   childCategories: ["leker", "baby", "barneutstyr", "barneklær", "barnemøbler"],
