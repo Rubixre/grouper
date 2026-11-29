@@ -1,7 +1,7 @@
 import { ageSummary, calendarYear } from "/lib/age.js";
-import { searchBlockers } from "/lib/liste.js";
+import { searchBlockers, suggestionBlockers } from "/lib/liste.js";
 import { aboveBand, formatKr, inPriceBand, myShare, priceBand, totals } from "/lib/money.js";
-import { statusLabel, statuses } from "/lib/settings.js";
+import { genderLabel, genders, statusLabel, statuses } from "/lib/settings.js";
 
 const app = document.querySelector("#app");
 let liste = null;
@@ -89,9 +89,10 @@ function renderHome() {
     const share = myShare(person.chosen?.price, person);
     const over = aboveBand(person.chosen?.price, person.budget);
     const age = person.birthYear == null ? "Alder ukjent" : `Fyller ${year - person.birthYear} år i ${year}`;
+    const who = [genderLabel(person.gender), age].filter(Boolean).join(" · ");
     const band = priceBand(person.budget);
     list.append(el("a", { className: "card person", href: `#/person/${person.id}` }, [
-      el("span", {}, [el("b", { text: person.name }), el("small", { text: age })]),
+      el("span", {}, [el("b", { text: person.name }), el("small", { text: who })]),
       el("span", {}, [
         el("small", { className: "meta", text: "Omtrentlig verdi" }),
         el("b", { text: person.budget == null ? "—" : formatKr(person.budget) }),
@@ -132,6 +133,7 @@ function renderEdit(id) {
           budget: null,
           birthYear: null,
           interests: [],
+          gender: "",
           status: "ikke-kjopt",
           shareCount: 1,
           extraKr: 0,
@@ -143,6 +145,14 @@ function renderEdit(id) {
   const budget = el("input", { id: "person-budget", type: "number", min: "0", step: "1", value: draft.budget ?? "" });
   const budgetHint = el("p", { className: "hint" });
   const birthYear = el("input", { type: "number", min: "1900", max: "2100", step: "1", value: draft.birthYear ?? "" });
+  const gender = el("select", {}, [
+    el("option", { value: "", text: "Velg kjønn" }),
+    ...genders.map((item) => el("option", {
+      value: item.id,
+      text: item.label,
+      ...(item.id === draft.gender ? { selected: "selected" } : {}),
+    })),
+  ]);
   const shareCount = el("input", { type: "number", min: "1", step: "1", value: String(draft.shareCount) });
   const extra = el("input", { type: "number", min: "0", step: "1", value: String(draft.extraKr) });
   const status = el("select", {}, statuses.map((item) => el("option", { value: item.id, text: item.label, ...(item.id === draft.status ? { selected: "selected" } : {}) })));
@@ -190,6 +200,7 @@ function renderEdit(id) {
     draft.name = name.value.trim();
     draft.budget = numberValue(budget);
     draft.birthYear = numberValue(birthYear) == null ? null : Math.trunc(numberValue(birthYear));
+    draft.gender = gender.value;
     draft.shareCount = Math.max(1, Math.trunc(numberValue(shareCount) ?? 1));
     draft.extraKr = Math.max(0, numberValue(extra) ?? 0);
     draft.status = status.value;
@@ -204,6 +215,7 @@ function renderEdit(id) {
     });
   }
   name.addEventListener("input", readForm);
+  gender.addEventListener("change", readForm);
   status.addEventListener("change", readForm);
   drawChips();
 
@@ -219,10 +231,13 @@ function renderEdit(id) {
     chosen.append(
       el("h3", { text: draft.chosen.name }),
       el("p", {}, [
-        document.createTextNode(`${formatKr(draft.chosen.price)} i butikken. Din del ${formatKr(share)}. `),
-        el("a", { href: draft.chosen.url, target: "_blank", rel: "noopener noreferrer", text: "Åpne annonsen" }),
+        document.createTextNode(`${draft.chosen.source === "assistent" ? "Anslått" : "I butikken"} ${formatKr(draft.chosen.price)}. Din del ${formatKr(share)}. `),
+        draft.chosen.url
+          ? el("a", { href: draft.chosen.url, target: "_blank", rel: "noopener noreferrer", text: draft.chosen.source === "assistent" ? "Søk etter gaven" : "Åpne annonsen" })
+          : document.createTextNode(""),
       ]),
     );
+    if (draft.chosen.note) chosen.append(el("p", { text: draft.chosen.note }));
     if (over) chosen.append(el("p", { className: "error", text: "Gaven koster mer enn verdibåndet. Den blir stående til du bytter eller fjerner den." }));
     chosen.append(el("button", { type: "button", className: "secondary", text: "Fjern valgt gave", onClick: async () => {
       draft.chosen = null;
@@ -270,13 +285,13 @@ function renderEdit(id) {
   }
 
   async function search(kind) {
-    results.replaceChildren(el("p", { className: "hint", text: "Henter tilbud…" }));
+    results.replaceChildren(el("p", { className: "hint", text: kind === "manual" ? "Henter tilbud…" : "Assistenten ser etter gaver…" }));
     const saved = await persist();
     if (!saved) {
       results.replaceChildren();
       return;
     }
-    const missing = searchBlockers(draft);
+    const missing = kind === "manual" ? searchBlockers(draft) : suggestionBlockers(draft);
     if (missing.length) {
       results.replaceChildren(el("p", { className: "error", text: `Fyll inn ${missing.join(", ")} før du søker.` }));
       return;
@@ -314,6 +329,7 @@ function renderEdit(id) {
       field("Navn", name),
       budgetField,
       field("Fødselsår", birthYear),
+      field("Kjønn", gender),
       field("Status", status),
       field("Antall som deler, inkludert deg", shareCount),
       field("Tillegg i kroner, bare ved spleis", extra),
@@ -331,6 +347,7 @@ function renderEdit(id) {
       ]),
       message,
       ageLine,
+      el("p", { className: "hint", text: "Hent forslag spør assistenten ut fra kjønn og alder. Stikkord tas med når de er fylt inn." }),
     ]),
     el("section", { className: "panel" }, [
       el("h2", { text: "Valgt gave" }),
@@ -338,7 +355,7 @@ function renderEdit(id) {
     ]),
     el("section", { className: "panel" }, [
       el("h2", { text: "Eget søk" }),
-      el("p", { className: "hint", text: "Samme aldersregel som stikkordene. Prisjakt viser inntil 15 treff i verdibåndet, deretter Finn med inntil 5." }),
+      el("p", { className: "hint", text: "Eget søk går til Prisjakt og Finn, med samme aldersregel og verdibånd. Inntil 15 fra Prisjakt, deretter inntil 5 fra Finn." }),
       el("div", { className: "search-row" }, [
         manual,
         el("button", { type: "button", text: "Søk", onClick: () => search("manual") }),
@@ -381,13 +398,16 @@ function drawGroup(group, container, onChosen) {
   const fromPrisjakt = priced.filter((hit) => hit.source === "prisjakt").length;
   const fromFinn = priced.filter((hit) => hit.source === "finn").length;
   section.append(el("h2", { text: group.label }));
-  if (group.query) {
+  if (group.source === "assistent") {
+    const range = band ? ` Anslått verdi ${formatKr(band.low)}–${formatKr(band.high)}.` : "";
+    section.append(el("p", { className: "hint", text: `${group.basis || "Forslagene følger kjønn og alder."}${range}` }));
+  } else if (group.query) {
     const range = band ? ` Verdi ${formatKr(band.low)}–${formatKr(band.high)}.` : "";
     section.append(el("p", { className: "hint", text: `Søkte etter «${group.query}».${range} ${fromPrisjakt} fra Prisjakt, ${fromFinn} fra Finn.` }));
   }
   for (const error of group.errors ?? []) section.append(el("p", { className: "error", text: error }));
   if (results.length === 0 && !(group.errors ?? []).length) {
-    section.append(el("p", { text: "Ingen treff med verdi nær budsjettet." }));
+    section.append(el("p", { text: group.source === "assistent" ? "Assistenten hadde ingen forslag i verdibåndet." : "Ingen treff med verdi nær budsjettet." }));
   }
   for (const hit of results) section.append(drawHit(hit, onChosen));
   container.append(section);
@@ -400,7 +420,7 @@ function drawHit(hit, onChosen) {
   }
   const copy = el("div", {});
   copy.append(
-    el("p", {}, [el("span", { className: "badge", text: hit.source === "finn" ? "Finn" : "Prisjakt" })]),
+    el("p", {}, [el("span", { className: "badge", text: hit.source === "finn" ? "Finn" : hit.source === "assistent" ? "Assistent" : "Prisjakt" })]),
     el("h3", {}, [el("a", { href: hit.url, target: "_blank", rel: "noopener noreferrer", text: hit.name })]),
   );
   if (hit.price == null) {
@@ -426,11 +446,15 @@ function drawHit(hit, onChosen) {
     row.append(copy, el("button", { type: "button", disabled: "true", text: "Legg inn pris først" }));
     return row;
   }
-  copy.append(el("p", { text: `${formatKr(hit.price)} i butikken. Din del ${formatKr(hit.myShare)}.` }));
+  if (hit.description) copy.append(el("p", { className: "reason", text: hit.description }));
+  const priceText = hit.source === "assistent"
+    ? `Anslått ${formatKr(hit.price)}. Din del ${formatKr(hit.myShare)}.`
+    : `${formatKr(hit.price)} i butikken. Din del ${formatKr(hit.myShare)}.`;
+  copy.append(el("p", { text: priceText }));
   if (hit.fromSaved) copy.append(el("p", { className: "hint", text: "Pris du la inn." }));
   const choose = el("button", { type: "button", text: "Velg" });
   choose.addEventListener("click", () => {
-    draft.chosen = { name: hit.name, price: hit.price, url: hit.url, source: hit.source };
+    draft.chosen = { name: hit.name, price: hit.price, url: hit.url, source: hit.source, note: hit.description || "" };
     onChosen();
   });
   row.append(copy, choose);

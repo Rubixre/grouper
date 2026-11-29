@@ -5,9 +5,10 @@ import path from "node:path";
 import test from "node:test";
 import { ageRule, describesChild, fitsAgeSpan, isChildListing, matchesCategoryTerm, withAgeQuery } from "../lib/age.js";
 import { mergeSources, selectHits } from "../lib/filter.js";
-import { sanitizeListe, searchBlockers } from "../lib/liste.js";
+import { sanitizeListe, searchBlockers, suggestionBlockers } from "../lib/liste.js";
 import { myShare, priceBand, totals } from "../lib/money.js";
 import { defaultSettings } from "../lib/settings.js";
+import { assistantPrompt, suggestGifts, suggestionsFromText } from "../src/assistant.js";
 import { parseFinnHtml } from "../src/finn.js";
 import { normalizePrisjaktNode } from "../src/prisjakt.js";
 import { runSearch } from "../src/search.js";
@@ -137,8 +138,8 @@ test("prisjakt bladde videre til verdibåndet har treff, og barnesøket er uten 
     { name: "Ada", budget: 300, birthYear: 1980, interests: ["kaffe"], shareCount: 1, extraKr: 0 },
     settings,
     {},
-    "interests",
-    "",
+    "manual",
+    "kaffe",
     {
       searchPrisjakt: async (_query, _fetchImpl, options) => {
         seen.push(options.offset);
@@ -181,8 +182,8 @@ test("prisjakt bladde videre til verdibåndet har treff, og barnesøket er uten 
     { name: "Bo", budget: 300, birthYear: 2018, interests: ["strikking"], shareCount: 1, extraKr: 0 },
     settings,
     {},
-    "interests",
-    "",
+    "manual",
+    "strikking",
     {
       searchPrisjakt: async () => [
         { source: "prisjakt", name: "Baby", url: "https://www.prisjakt.no/baby", price: 300, category: "", description: "0-2 år" },
@@ -199,6 +200,83 @@ test("søk krever navn, budsjett og fødselsår, ikke stikkord", () => {
   assert.deepEqual(searchBlockers({ name: "Ada", budget: 100, birthYear: 1980, interests: [] }, 2026), []);
   assert.deepEqual(searchBlockers({ name: "", budget: null, birthYear: null }, 2026), ["navn", "budsjett", "fødselsår"]);
   assert.deepEqual(searchBlockers({ name: "Ada", budget: 100, birthYear: 2030 }, 2026), ["fødselsår"]);
+  assert.deepEqual(suggestionBlockers({ name: "Ada", budget: 100, birthYear: 1980, gender: "kvinne" }, 2026), []);
+  assert.deepEqual(suggestionBlockers({ name: "Ada", budget: 100, birthYear: 1980 }, 2026), ["kjønn"]);
+});
+
+test("assistenten bruker kjønn, alder og interesser, og holder seg i verdibåndet", async () => {
+  const child = { name: "Agathe", budget: 300, birthYear: 2016, gender: "jente", interests: ["tegning"], shareCount: 2, extraKr: 0 };
+  const prompt = assistantPrompt(child, settings);
+  assert.match(prompt, /Jente/);
+  assert.match(prompt, /tegning/);
+  assert.match(prompt, /8–12/);
+  assert.match(prompt, /180 til 350/);
+  assert.equal(prompt.includes("Agathe"), false);
+
+  const adult = assistantPrompt({ name: "Ada", budget: 300, birthYear: 1980, gender: "kvinne", interests: [] }, settings);
+  assert.match(adult, /Uten oppgitte interesser|Ingen interesser/);
+  assert.match(adult, /voksen/i);
+
+  const hits = suggestionsFromText(`Her er forslag:\n[{"name":"Billig", "price": 50, "reason": "For billig"}, {"name":"Tusjsett", "price": 249, "reason": "Passer til tegning."}, {"name":"Tusjsett", "price": 249, "reason": "Duplikat"}]`, { low: 180, high: 350 });
+  assert.deepEqual(hits.map((hit) => hit.name), ["Tusjsett"]);
+  assert.equal(hits[0].source, "assistent");
+  assert.match(hits[0].url, /^https:\/\/www\.google\.com\/search/);
+
+  let called = false;
+  const result = await runSearch(child, settings, {}, "interests", "", {
+    searchPrisjakt: async () => { called = true; return []; },
+    searchFinn: async () => { called = true; return []; },
+    suggestGifts: async () => ({
+      label: "Forslag fra assistenten",
+      source: "assistent",
+      basis: "Jente, 10 år.",
+      query: "",
+      results: [{ source: "assistent", name: "Tusjsett", price: 249, myShare: 124.5, description: "Passer til tegning.", url: "https://www.google.com/search?q=Tusjsett" }],
+      errors: [],
+    }),
+  });
+  assert.equal(called, false);
+  assert.equal(result.error, null);
+  assert.equal(result.groups[0].results[0].name, "Tusjsett");
+  assert.equal(result.groups[0].source, "assistent");
+
+  let sent;
+  const live = await suggestGifts(
+    { name: "Bo", budget: 300, birthYear: 2018, gender: "gutt", interests: [], shareCount: 1, extraKr: 0 },
+    settings,
+    {
+      apiKey: "test-key",
+      fetchImpl: async (_url, init) => {
+        sent = JSON.parse(init.body);
+        assert.equal(init.headers.authorization, "Bearer test-key");
+        return {
+          ok: true,
+          async json() {
+            return { choices: [{ message: { content: "[{\"name\":\"Fotball\",\"price\":299,\"reason\":\"Passer en gutt på 8 år.\"}]" } }] };
+          },
+        };
+      },
+    },
+  );
+  assert.equal(sent.model, "grok-4.7");
+  assert.match(sent.messages[1].content, /Gutt/);
+  assert.equal(sent.messages[1].content.includes("Bo"), false);
+  assert.equal(live.results[0].name, "Fotball");
+  assert.equal(live.results[0].price, 299);
+
+  const stored = sanitizeListe({
+    people: [{
+      id: "person-03",
+      name: "Ada",
+      gender: "robot",
+      budget: 300,
+      birthYear: 1980,
+      chosen: { name: "Bok", price: 250, url: "", source: "assistent", note: "Rolig lesing." },
+    }],
+  });
+  assert.equal(stored.people[0].gender, "");
+  assert.equal(stored.people[0].chosen.source, "assistent");
+  assert.equal(stored.people[0].chosen.note, "Rolig lesing.");
 });
 
 test("listen saneres og serveren lagrer den", async () => {

@@ -1,7 +1,8 @@
 import { calendarYear, withAgeQuery } from "../lib/age.js";
 import { mergeSources, pricedHitCount } from "../lib/filter.js";
-import { searchBlockers } from "../lib/liste.js";
+import { searchBlockers, suggestionBlockers } from "../lib/liste.js";
 import { PRISJAKT_PAGE, PRISJAKT_PAGES, PRISJAKT_SHOW } from "../lib/settings.js";
+import { suggestGifts } from "./assistant.js";
 import { searchFinn } from "./finn.js";
 import { searchPrisjakt } from "./prisjakt.js";
 
@@ -31,20 +32,23 @@ async function collectPrisjakt(search, query, person, rules, savedPrices) {
 }
 
 export async function runSearch(person, settings, savedPrices, kind, manualQuery, deps = {}) {
-  const missing = searchBlockers(person);
+  const year = calendarYear();
+  const missing = kind === "manual" ? searchBlockers(person, year) : suggestionBlockers(person, year);
   if (missing.length) {
     return { error: `Fyll inn ${missing.join(", ")} før du søker.`, groups: [] };
   }
-  const year = calendarYear();
   const rules = { ...settings, year };
+  if (kind !== "manual") {
+    try {
+      const suggest = deps.suggestGifts ?? suggestGifts;
+      return { error: null, groups: [await suggest(person, rules)] };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : "Assistenten feilet.", groups: [] };
+    }
+  }
   const prisjakt = deps.searchPrisjakt ?? searchPrisjakt;
   const finn = deps.searchFinn ?? searchFinn;
-  const phrases = kind === "manual"
-    ? [{ label: "Eget søk", text: manualQuery }]
-    : person.interests.map((interest) => ({ label: interest, text: interest }));
-  if (kind === "interests" && phrases.length === 0) {
-    return { error: "Legg inn minst ett stikkord, eller bruk eget søk.", groups: [] };
-  }
+  const phrases = [{ label: "Eget søk", text: manualQuery }];
 
   const groups = [];
   for (const phrase of phrases) {

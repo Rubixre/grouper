@@ -18,6 +18,18 @@ export const statuses = [
   { id: "pakket", label: "Pakket" },
 ];
 
+export const genders = [
+  { id: "jente", label: "Jente" },
+  { id: "gutt", label: "Gutt" },
+  { id: "kvinne", label: "Kvinne" },
+  { id: "mann", label: "Mann" },
+  { id: "annet", label: "Annet" },
+];
+
+export function genderLabel(id) {
+  return genders.find((gender) => gender.id === id)?.label ?? "";
+}
+
 export function emptyListe() {
   return { people: [], savedPrices: {}, settings: structuredClone(defaultSettings) };
 }

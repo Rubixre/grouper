@@ -1,8 +1,9 @@
 import { calendarYear } from "./age.js";
-import { defaultSettings, statuses } from "./settings.js";
+import { defaultSettings, genders, statuses } from "./settings.js";
 import { normalizeCount, normalizeExtra, roundKr } from "./money.js";
 
 const statusIds = new Set(statuses.map((status) => status.id));
+const genderIds = new Set(genders.map((gender) => gender.id));
 
 function integerIn(value, min, max) {
   const number = Number(value);
@@ -47,9 +48,13 @@ function sanitizeChosen(input) {
   const name = text(input.name, 180);
   const url = text(input.url, 500);
   const price = Number(input.price);
-  const source = input.source === "finn" ? "finn" : input.source === "prisjakt" ? "prisjakt" : "";
-  if (!name || !url || !/^https?:\/\//i.test(url) || !Number.isFinite(price) || price < 0 || !source) return null;
-  return { name, url, price: roundKr(price), source };
+  const source = input.source === "finn" ? "finn" : input.source === "prisjakt" ? "prisjakt" : input.source === "assistent" ? "assistent" : "";
+  const note = text(input.note, 280);
+  if (!name || !Number.isFinite(price) || price < 0 || !source) return null;
+  if (source !== "assistent" && (!url || !/^https?:\/\//i.test(url))) return null;
+  const chosen = { name, url: /^https?:\/\//i.test(url) ? url : "", price: roundKr(price), source };
+  if (note) chosen.note = note;
+  return chosen;
 }
 
 export function sanitizePerson(input) {
@@ -87,6 +92,7 @@ export function sanitizePerson(input) {
     status: statusIds.has(input.status) ? input.status : "ikke-kjopt",
     shareCount: normalizeCount(input.shareCount),
     extraKr: normalizeExtra(input.extraKr),
+    gender: genderIds.has(input.gender) ? input.gender : "",
     chosen: sanitizeChosen(input.chosen),
   };
 }
@@ -127,5 +133,11 @@ export function searchBlockers(person, year = calendarYear()) {
   if (person?.budget == null || !Number.isFinite(Number(person.budget))) missing.push("budsjett");
   const birthYear = Number(person?.birthYear);
   if (!Number.isInteger(birthYear) || birthYear < 1900 || birthYear > year) missing.push("fødselsår");
+  return missing;
+}
+
+export function suggestionBlockers(person, year = calendarYear()) {
+  const missing = searchBlockers(person, year);
+  if (!genderIds.has(person?.gender)) missing.push("kjønn");
   return missing;
 }
