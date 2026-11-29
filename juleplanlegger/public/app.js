@@ -347,7 +347,7 @@ function renderEdit(id) {
       ]),
       message,
       ageLine,
-      el("p", { className: "hint", text: "Hent forslag spør assistenten ut fra kjønn og alder. Stikkord tas med når de er fylt inn." }),
+      el("p", { className: "hint", text: "Hent forslag velger gaver i siden ut fra kjønn og alder. Stikkord tas med når de er fylt inn." }),
     ]),
     el("section", { className: "panel" }, [
       el("h2", { text: "Valgt gave" }),
