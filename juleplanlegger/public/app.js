@@ -1,4 +1,5 @@
 import { ageSummary, calendarYear } from "/lib/age.js";
+import { visibleError } from "/lib/errors.js";
 import { searchBlockers, suggestionBlockers } from "/lib/liste.js";
 import { aboveBand, formatKr, inPriceBand, myShare, priceBand, totals } from "/lib/money.js";
 import { genderLabel, genders, statusLabel, statuses } from "/lib/settings.js";
@@ -284,7 +285,7 @@ function renderEdit(id) {
       return true;
     } catch (error) {
       if (wasNew) liste.people = liste.people.filter((person) => person.id !== draft.id);
-      message.textContent = error.message;
+      message.textContent = visibleError(error);
       message.className = "error";
       return false;
     }
@@ -304,7 +305,7 @@ function renderEdit(id) {
     try {
       saved = await persist({ quiet: true, replaceUrl: true });
     } catch (error) {
-      message.textContent = error.message;
+      message.textContent = visibleError(error);
       message.className = "error";
       results.replaceChildren();
       return;
@@ -356,7 +357,7 @@ function renderEdit(id) {
       }
       reveal(results);
     } catch (error) {
-      message.textContent = error.message || "Søket feilet.";
+      message.textContent = visibleError(error);
       message.className = "error";
       results.replaceChildren();
     }
@@ -537,7 +538,7 @@ function renderSettings() {
         message.textContent = "Lagret.";
         message.className = "hint";
       } catch (error) {
-        message.textContent = error.message;
+        message.textContent = visibleError(error);
         message.className = "error";
       }
     } }, [
@@ -565,7 +566,9 @@ async function render() {
     } else if (page.name === "settings") renderSettings();
     else renderEdit(page.id);
   } catch (error) {
-    app.replaceChildren(el("p", { className: "error", text: error.message }));
+    const text = visibleError(error);
+    const retry = el("button", { type: "button", text: "Prøv igjen", onClick: () => { liste = null; render(); } });
+    app.replaceChildren(el("p", { className: "error", text }), retry);
   }
 }
 

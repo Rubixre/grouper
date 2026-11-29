@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { ageRule, describesChild, fitsAgeSpan, isChildListing, matchesCategoryTerm, withAgeQuery } from "../lib/age.js";
 import { mergeSources, selectHits } from "../lib/filter.js";
+import { visibleError } from "../lib/errors.js";
 import { sanitizeListe, searchBlockers, suggestionBlockers } from "../lib/liste.js";
 import { myShare, priceBand, totals } from "../lib/money.js";
 import { defaultSettings } from "../lib/settings.js";
@@ -15,6 +16,12 @@ import { runSearch } from "../src/search.js";
 import { start } from "../server.js";
 
 const settings = { ...defaultSettings, year: 2026, childCategories: [...defaultSettings.childCategories] };
+
+test("brutt kontakt med serveren forklares på norsk", () => {
+  assert.match(visibleError(new TypeError("Failed to fetch")), /node server\.js/);
+  assert.match(visibleError(new TypeError("NetworkError when attempting to fetch resource.")), /127\.0\.0\.1:8787/);
+  assert.equal(visibleError(new Error("Listen kunne ikke leses.")), "Listen kunne ikke leses.");
+});
 
 test("lik del og tillegg følger spleisereglene", () => {
   assert.equal(myShare(600, { shareCount: 3, extraKr: 0 }), 200);
@@ -306,6 +313,8 @@ test("listen saneres og serveren lagrer den", async () => {
     assert.equal(file.savedPrices["https://www.finn.no/1"].price, 90);
     const page = await fetch(`${base}/`);
     assert.equal(page.status, 200);
+    const v6 = await fetch(`http://[::1]:${port}/api/liste`).then((response) => response.json());
+    assert.equal(v6.people[0].name, "Ada");
     assert.match(await page.text(), /Juleplanlegger/);
   } finally {
     server.close();

@@ -132,8 +132,21 @@ export function createHandler() {
 
 export function start(port = Number(process.env.PORT || 8787)) {
   const server = createServer(createHandler());
-  return new Promise((resolve) => {
-    server.listen(port, "127.0.0.1", () => resolve(server));
+  const v6 = createServer(createHandler());
+  return new Promise((resolve, reject) => {
+    const fail = (error) => {
+      server.close();
+      v6.close();
+      reject(error);
+    };
+    server.once("error", fail);
+    server.listen(port, "127.0.0.1", () => {
+      server.removeListener("error", fail);
+      const actual = server.address().port;
+      server.on("close", () => v6.close());
+      v6.once("error", () => resolve(server));
+      v6.listen(actual, "::1", () => resolve(server));
+    });
   });
 }
 
@@ -141,5 +154,10 @@ if (process.argv[1] && process.argv[1].endsWith("server.js")) {
   start().then((server) => {
     const { port } = server.address();
     console.log(`Juleplanleggeren kjører på http://127.0.0.1:${port}`);
+  }).catch((error) => {
+    console.error(error.code === "EADDRINUSE"
+      ? `Port ${process.env.PORT || 8787} er opptatt. Stopp den andre serveren før du starter på nytt.`
+      : error.message);
+    process.exit(1);
   });
 }
