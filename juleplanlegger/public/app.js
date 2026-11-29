@@ -269,11 +269,17 @@ function renderEdit(id) {
         return true;
       }
       draft = structuredClone(personById(draft.id));
-      message.textContent = "Lagret.";
-      message.className = "hint";
+      if (!options.quiet) {
+        message.textContent = "Lagret.";
+        message.className = "hint";
+      }
       const heading = document.querySelector("#page-title");
       if (heading) heading.textContent = draft.name;
-      if (location.hash !== `#/person/${draft.id}`) location.hash = `#/person/${draft.id}`;
+      const next = `#/person/${draft.id}`;
+      if (location.hash !== next) {
+        if (options.replaceUrl) history.replaceState(null, "", next);
+        else location.hash = next;
+      }
       ensureDelete();
       return true;
     } catch (error) {
@@ -284,39 +290,75 @@ function renderEdit(id) {
     }
   }
 
+  function reveal(node) {
+    requestAnimationFrame(() => node.scrollIntoView({ block: "start" }));
+  }
+
   async function search(kind) {
-    results.replaceChildren(el("p", { className: "hint", text: kind === "manual" ? "Henter tilbud…" : "Assistenten ser etter gaver…" }));
-    const saved = await persist();
+    const waiting = kind === "manual" ? "Henter tilbud…" : "Henter forslag…";
+    message.textContent = waiting;
+    message.className = "hint";
+    results.replaceChildren(el("p", { className: "hint", text: waiting }));
+    reveal(results);
+    let saved = false;
+    try {
+      saved = await persist({ quiet: true, replaceUrl: true });
+    } catch (error) {
+      message.textContent = error.message;
+      message.className = "error";
+      results.replaceChildren();
+      return;
+    }
     if (!saved) {
       results.replaceChildren();
       return;
     }
     const missing = kind === "manual" ? searchBlockers(draft) : suggestionBlockers(draft);
     if (missing.length) {
-      results.replaceChildren(el("p", { className: "error", text: `Fyll inn ${missing.join(", ")} før du søker.` }));
+      const text = `Fyll inn ${missing.join(", ")} før du søker.`;
+      message.textContent = text;
+      message.className = "error";
+      results.replaceChildren(el("p", { className: "error", text }));
+      reveal(message);
       return;
     }
-    const response = await fetch("/api/sok", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ person: draft, kind, query: manual.value }),
-    });
-    const body = await response.json();
-    results.replaceChildren();
-    if (!response.ok || body.error) {
-      results.append(el("p", { className: "error", text: body.error || "Søket feilet." }));
-      return;
-    }
-    if (body.groups.length === 0) {
-      results.append(el("p", { text: "Ingen søk å kjøre." }));
-      return;
-    }
-    for (const group of body.groups) {
-      drawGroup(group, results, async () => {
-        drawChosen();
-        document.querySelector("#chosen")?.scrollIntoView({ behavior: "smooth", block: "center" });
-        await persist();
+    try {
+      const response = await fetch("/api/sok", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ person: draft, kind, query: manual.value }),
       });
+      const body = await response.json();
+      results.replaceChildren();
+      if (!response.ok || body.error) {
+        const text = body.error || "Søket feilet.";
+        message.textContent = text;
+        message.className = "error";
+        results.append(el("p", { className: "error", text }));
+        reveal(message);
+        return;
+      }
+      if (body.groups.length === 0) {
+        message.textContent = "Ingen søk å kjøre.";
+        message.className = "error";
+        results.append(el("p", { text: "Ingen søk å kjøre." }));
+        return;
+      }
+      const count = body.groups.reduce((sum, group) => sum + (group.results?.length ?? 0), 0);
+      message.textContent = count === 1 ? "1 forslag under." : `${count} forslag under.`;
+      message.className = "hint";
+      for (const group of body.groups) {
+        drawGroup(group, results, async () => {
+          drawChosen();
+          document.querySelector("#chosen")?.scrollIntoView({ behavior: "smooth", block: "center" });
+          await persist();
+        });
+      }
+      reveal(results);
+    } catch (error) {
+      message.textContent = error.message || "Søket feilet.";
+      message.className = "error";
+      results.replaceChildren();
     }
   }
 
@@ -347,8 +389,9 @@ function renderEdit(id) {
       ]),
       message,
       ageLine,
-      el("p", { className: "hint", text: "Hent forslag velger gaver i siden ut fra kjønn og alder. Stikkord tas med når de er fylt inn." }),
+      el("p", { className: "hint", text: "Hent forslag velger gaver i siden ut fra kjønn og alder. Stikkord tas med når de er fylt inn. Forslagene kommer rett under." }),
     ]),
+    results,
     el("section", { className: "panel" }, [
       el("h2", { text: "Valgt gave" }),
       chosen,
@@ -361,7 +404,6 @@ function renderEdit(id) {
         el("button", { type: "button", text: "Søk", onClick: () => search("manual") }),
       ]),
     ]),
-    results,
   );
   interestInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {

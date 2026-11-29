@@ -145,6 +145,7 @@ button:disabled { opacity: 0.55; cursor: wait; }
 
 .hint { color: var(--muted); margin: 8px 0 0; }
 .error { color: var(--berry); }
+#results { scroll-margin-top: 12px; }
 .group { margin-top: 22px; }
 .result {
   display: grid;
